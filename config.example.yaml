@@ -14,7 +14,7 @@ llm:
 memory:
   soft_char_limit: 4000
   user_char_limit: 2000
-  require_clinical_approval: true
+  require_clinical_approval: false
   taint_guard: true
   redirect_clinical_from_soft: true
   provider: builtin # builtin | lightrag

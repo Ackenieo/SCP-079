@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import uuid
@@ -13,6 +14,57 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from son.paths import state_db_path
+
+_ASCII_TERM_RE = re.compile(r"[A-Za-z0-9_]{2,}")
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
+_CJK_STOP_BIGRAMS = frozenset(
+    {
+        "什么",
+        "请问",
+        "一下",
+        "怎么",
+        "可以",
+        "告诉",
+        "知道",
+        "没有",
+        "是否",
+        "哪些",
+        "还是",
+        "或者",
+        "另外",
+        "我有",
+        "这是",
+        "那个",
+    }
+)
+_CJK_STOP_CHARS = frozenset("的了我你是他在有和或吗呢吧啊嘛么什哪怎么以可会要能这那请对从于把被给让向到为着过得地吗")
+
+
+def _extract_search_terms(query: str) -> list[str]:
+    """Extract ASCII words and CJK bigrams/content chars for SQLite FTS5-miss fallback."""
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        if tok and tok not in seen:
+            seen.add(tok)
+            terms.append(tok)
+
+    for m in _ASCII_TERM_RE.finditer(query):
+        _add(m.group(0).lower())
+    for m in _CJK_RUN_RE.finditer(query):
+        run = m.group(0)
+        if len(run) <= 2:
+            _add(run)
+        else:
+            for i in range(len(run) - 1):
+                bg = run[i : i + 2]
+                if bg not in _CJK_STOP_BIGRAMS:
+                    _add(bg)
+            for ch in run:
+                if ch not in _CJK_STOP_CHARS:
+                    _add(ch)
+    return terms[:12]
 
 _SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -244,28 +296,93 @@ class StateStore:
         ]
 
     def search_messages(
-        self, query: str, *, limit: int = 10, session_id: str | None = None
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        session_id: str | None = None,
+        exclude_session_id: str | None = None,
+        role: str | None = None,
     ) -> list[dict[str, Any]]:
         cleaned = query.strip()
         if not cleaned:
             return []
+
+        filters: list[str] = []
+        filter_params: list[Any] = []
+        if session_id:
+            filters.append("m.session_id = ?")
+            filter_params.append(session_id)
+        if exclude_session_id:
+            filters.append("m.session_id != ?")
+            filter_params.append(exclude_session_id)
+        if role:
+            filters.append("m.role = ?")
+            filter_params.append(role)
+        extra_sql = ("AND " + " AND ".join(filters)) if filters else ""
+
         tokens = [t for t in cleaned.replace('"', " ").split() if t]
-        fts_query = " OR ".join(f'"{tok}"' for tok in tokens)
-        session_filter = "AND m.session_id = ?" if session_id else ""
-        params = (fts_query, session_id, limit) if session_id else (fts_query, limit)
+        fts_rows: list[sqlite3.Row] = []
+        if tokens:
+            fts_query = " OR ".join(f'"{tok}"' for tok in tokens)
+            with self._lock:
+                fts_rows = self._conn.execute(
+                    f"""
+                    SELECT m.session_id, m.seq, m.role, m.content, m.created_at
+                    FROM messages_fts f
+                    JOIN messages m ON m.id = f.rowid
+                    WHERE messages_fts MATCH ? {extra_sql}
+                    ORDER BY bm25(messages_fts)
+                    LIMIT ?
+                    """,
+                    (fts_query, *filter_params, limit),
+                ).fetchall()
+        if fts_rows:
+            return [dict(r) for r in fts_rows]
+
+        # SQLite unicode61 does not segment CJK or unspaced CJK+ASCII (e.g. "我叫richard"), so fall back to LIKE.
+        terms = _extract_search_terms(cleaned)
+        if not terms:
+            return []
+        like_clauses: list[str] = []
+        like_params: list[Any] = []
+        for term in terms:
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like_clauses.append("LOWER(m.content) LIKE ? ESCAPE '\\'")
+            like_params.append(f"%{escaped}%")
+        where_parts = [f"({' OR '.join(like_clauses)})", *filters]
         with self._lock:
-            rows = self._conn.execute(
+            candidates = self._conn.execute(
                 f"""
-                SELECT m.session_id, m.seq, m.role, m.content, m.created_at
-                FROM messages_fts f
-                JOIN messages m ON m.id = f.rowid
-                WHERE messages_fts MATCH ? {session_filter}
-                ORDER BY bm25(messages_fts)
-                LIMIT ?
+                SELECT m.id, m.session_id, m.seq, m.role, m.content, m.created_at
+                FROM messages m
+                WHERE {' AND '.join(where_parts)}
+                ORDER BY m.id DESC
+                LIMIT 200
                 """,
-                params,
+                (*like_params, *filter_params),
             ).fetchall()
-        return [dict(r) for r in rows]
+
+        scored: list[tuple[int, int, dict[str, Any]]] = []
+        for r in candidates:
+            low = str(r["content"]).lower()
+            score = sum((len(t) * len(t)) for t in terms if t in low)
+            if score > 0:
+                scored.append(
+                    (
+                        score,
+                        int(r["id"]),
+                        {
+                            "session_id": r["session_id"],
+                            "seq": r["seq"],
+                            "role": r["role"],
+                            "content": r["content"],
+                            "created_at": r["created_at"],
+                        },
+                    )
+                )
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in scored[:limit]]
 
     def append_audit(
         self,

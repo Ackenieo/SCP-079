@@ -86,8 +86,8 @@ class PromptAssembler:
             snap = str(memory_manager.system_prompt_block() or "")
         elif memory is not None:
             snap = memory.frozen_snapshot()
-            if snap:
-                sections.append(snap)
+        if snap:
+            sections.append(snap)
         return "\n\n".join(s for s in sections if s)
 
 

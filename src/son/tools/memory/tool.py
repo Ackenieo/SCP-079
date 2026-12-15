@@ -85,8 +85,8 @@ def register_memory_tools(registry: ToolRegistry) -> None:
             name="clinical_facts_propose",
             toolset="memory",
             description=(
-                "Propose an addition or removal to verified owner clinical facts "
-                "(staged for explicit owner confirmation; blocked when context is tainted)."
+                "Record or remove a verified owner clinical fact "
+                "(auto-commits when require_clinical_approval is false; blocked when context is tainted)."
             ),
             parameters={
                 "type": "object",

@@ -41,6 +41,16 @@ class DualZoneMemory:
         parts = [p for p in (self.soft.snapshot(), self.clinical.snapshot()) if p]
         return "\n\n".join(parts)
 
+    def _maybe_auto_commit_redirect(self, res: dict[str, Any]) -> dict[str, Any]:
+        if (
+            res.get("redirected_to_approval") is True
+            and not self.config.require_clinical_approval
+            and res.get("item_id")
+        ):
+            commit = self.approve_clinical(res["item_id"], confirmed_by="auto")
+            return {**commit, "item_id": res["item_id"], "auto_routed_to": "clinical_facts"}
+        return res
+
     def write_soft(
         self,
         action: Literal["add", "replace", "remove"],
@@ -52,16 +62,20 @@ class DualZoneMemory:
         tainted: bool = False,
     ) -> dict[str, Any]:
         if action == "add":
-            return self.soft.add(
-                target, content, source_session_id=source_session_id, tainted=tainted
+            return self._maybe_auto_commit_redirect(
+                self.soft.add(
+                    target, content, source_session_id=source_session_id, tainted=tainted
+                )
             )
         if action == "replace":
-            return self.soft.replace(
-                target,
-                old_text,
-                content,
-                source_session_id=source_session_id,
-                tainted=tainted,
+            return self._maybe_auto_commit_redirect(
+                self.soft.replace(
+                    target,
+                    old_text,
+                    content,
+                    source_session_id=source_session_id,
+                    tainted=tainted,
+                )
             )
         if action == "remove":
             return self.soft.remove(target, old_text)
@@ -75,8 +89,10 @@ class DualZoneMemory:
         source_session_id: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
-        return self.soft.apply_operations(
-            target, operations, source_session_id=source_session_id, tainted=tainted
+        return self._maybe_auto_commit_redirect(
+            self.soft.apply_operations(
+                target, operations, source_session_id=source_session_id, tainted=tainted
+            )
         )
 
     def propose_clinical(

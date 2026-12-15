@@ -51,6 +51,12 @@ backends:
     key_path_env: "SSH_KEY_PATH"
 
 mcp_servers:
+  lightrag-mcp:
+    transport: stdio
+    command: ["python", "-m", "mcp_servers.lightrag_mcp_server", "--base-url", "http://127.0.0.1:9621"]
+    include: ["lightrag_query_data", "lightrag_query", "lightrag_health"]
+    exclude: []
+    enabled: false
   clinical-rag-mcp:
     transport: stdio
     command: ["python", "-m", "mcp_servers.clinical_rag_server"]

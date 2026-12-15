@@ -3,6 +3,7 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .env
+config.yaml
 *.db
 *.db-wal
 *.db-shm

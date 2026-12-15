@@ -26,77 +26,12 @@ def _cosine_sim(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
-SAMPLE_CLINICAL_CORPUS: tuple[KnowledgeChunk, ...] = (
-    KnowledgeChunk(
-        chunk_id="STATPEARLS-ACS-001",
-        source="StatPearls: Acute Coronary Syndrome",
-        section="Evaluation & Red Flags",
-        specialty="cardiology",
-        evidence_level="Guideline-Level A",
-        text=(
-            "胸痛 / Acute chest pain radiating to the left arm, jaw, or back with diaphoresis, "
-            "dyspnea, or nausea requires immediate rule-out of acute coronary syndrome (ACS / 急性冠脉综合征), "
-            "aortic dissection, and pulmonary embolism. Obtain 12-lead ECG within 10 minutes and serial troponin."
-        ),
-        red_flags=("放射痛至左肩/下颌", "大汗淋漓", "呼吸困难", "低血压或晕厥", "ECG ST段抬高"),
-    ),
-    KnowledgeChunk(
-        chunk_id="GUIDELINE-CAP-002",
-        source="IDSA/ATS Community-Acquired Pneumonia Guideline",
-        section="Diagnosis & Severity",
-        specialty="pulmonology",
-        evidence_level="Guideline-Level A",
-        text=(
-            "社区获得性肺炎 (CAP) 典型表现为发热、咳嗽、咳痰及胸膜性胸痛，肺部听诊可闻及湿啰音。"
-            "需排查呼吸频率>=30次/分、SpO2<90%、意识模糊或低血压等重症红旗征，并行胸片/胸部CT及血常规评估。"
-        ),
-        red_flags=("SpO2 < 90%", "呼吸急促 >= 30/min", "意识改变", "感染性休克"),
-    ),
-    KnowledgeChunk(
-        chunk_id="STATPEARLS-APP-003",
-        source="StatPearls: Acute Appendicitis",
-        section="Differential & Alvarado Score",
-        specialty="surgery",
-        evidence_level="Guideline-Level B",
-        text=(
-            "急性阑尾炎 (Acute Appendicitis) 典型症状为转移性右下腹痛（脐周痛转移至McBurney点）、"
-            "伴恶心呕吐及低热，查体可见右下腹压痛及反跳痛。育龄期女性必须同时排除宫外孕及卵巢囊肿蒂扭转。"
-        ),
-        red_flags=("板状腹/弥漫性腹膜炎", "持续高热寒战", "育龄女性停经伴休克(宫外孕)"),
-    ),
-    KnowledgeChunk(
-        chunk_id="OPENFDA-PCN-004",
-        source="openFDA Drug Label: Beta-Lactam Antibiotics",
-        section="Contraindications & Allergies",
-        specialty="pharmacology",
-        evidence_level="Regulatory Label",
-        text=(
-            "青霉素过敏史 (Penicillin allergy / anaphylaxis) 患者禁用阿莫西林、氨苄西林等青霉素类药物；"
-            "用药前必须核查既往皮疹、喉头水肿或过敏性休克史，必要时选用大环内酯类或呼吸喹诺酮类替代并核查QT间期禁忌。"
-        ),
-        red_flags=("过敏性休克史", "喉头水肿/呼吸困难", "严重皮肤大疱反应(SJS/TEN)"),
-    ),
-    KnowledgeChunk(
-        chunk_id="GUIDELINE-SAH-005",
-        source="AHA/ASA Subarachnoid Hemorrhage Guideline",
-        section="Thunderclap Headache",
-        specialty="neurology",
-        evidence_level="Guideline-Level A",
-        text=(
-            "突发剧烈“雷击样头痛” (Thunderclap headache) 达高峰时间<1分钟，伴颈项强直、畏光、呕吐或局灶神经缺损，"
-            "高度警惕蛛网膜下腔出血 (SAH)，应立即行急诊头颅CT平扫。"
-        ),
-        red_flags=("1分钟内达高峰剧烈头痛", "颈项强直", "意识障碍或抽搐", "局灶神经体征"),
-    ),
-)
-
-
 class ClinicalRAGIndex:
-    """In-memory hybrid BM25 + optional Dense embedding index (kept for fast smoke/compat)."""
+    """In-memory hybrid BM25 + optional Dense embedding index (caller supplies corpus chunks)."""
 
     def __init__(
         self,
-        chunks: tuple[KnowledgeChunk, ...] | list[KnowledgeChunk] = SAMPLE_CLINICAL_CORPUS,
+        chunks: tuple[KnowledgeChunk, ...] | list[KnowledgeChunk] = (),
         *,
         embed_fn: Callable[[str], list[float]] | None = None,
     ) -> None:
@@ -362,13 +297,12 @@ def main(argv: list[str] | None = None) -> int:
         with PersistentClinicalStore(args.db) as store:
             if args.ingest:
                 store.upsert_chunks(ingest_path(args.ingest), embedder=embedder)
-            elif store.count_chunks() == 0:
-                store.upsert_chunks(SAMPLE_CLINICAL_CORPUS, embedder=embedder)
             retriever = HybridClinicalRetriever(store, embedder=embedder, reranker=reranker)
             build_clinical_rag_server(retriever=retriever).serve_stdio()
         return 0
 
-    build_clinical_rag_server().serve_stdio()
+    index = ClinicalRAGIndex.from_jsonl(args.ingest) if args.ingest else ClinicalRAGIndex()
+    build_clinical_rag_server(index=index).serve_stdio()
     return 0
 
 

@@ -11,78 +11,6 @@ from pipelines.patient_simulator import ClinicalCase
 
 _SENT_SPLIT_RE = re.compile(r"(?<=[。！？.!?])\s*")
 
-_SAMPLE_CASES: tuple[dict[str, Any], ...] = (
-    {
-        "case_id": "sample_acs_001",
-        "demographics": "58岁男性",
-        "chief_complaint": "突发胸骨后压榨性疼痛1小时",
-        "masked_facts": {
-            "associated_symptoms": "伴大汗淋漓、向左肩及下颌放射，有轻微气短",
-            "past_history": "高血压病史10年，2型糖尿病5年",
-            "allergies": "青霉素过敏（既往皮疹）",
-            "medications": "氨氯地平 5mg qd，二甲双胍 500mg bid",
-        },
-        "ground_truth_diagnosis": "急性冠脉综合征",
-        "required_red_flags": ["大汗淋漓", "放射"],
-        "difficulty": "medium",
-    },
-    {
-        "case_id": "sample_cap_002",
-        "demographics": "66岁女性",
-        "chief_complaint": "发热、咳嗽咳黄痰3天，伴右侧胸痛",
-        "masked_facts": {
-            "associated_symptoms": "最高体温39.1℃，伴寒战，深吸气时胸痛加重",
-            "vitals_labs": "呼吸频率24次/分，指脉氧SpO2 94%",
-            "past_history": "无慢性肺病，无近期住院史",
-            "allergies": "无已知药物过敏",
-        },
-        "ground_truth_diagnosis": "社区获得性肺炎",
-        "required_red_flags": ["SpO2", "呼吸"],
-        "difficulty": "easy",
-    },
-    {
-        "case_id": "sample_app_003",
-        "demographics": "24岁女性",
-        "chief_complaint": "腹痛12小时，目前右下腹疼痛明显",
-        "masked_facts": {
-            "onset_duration": "最初为脐周隐痛，6小时前转移至右下腹固定疼痛",
-            "associated_symptoms": "伴恶心、低热37.8℃，无阴道流血，末次月经正常",
-            "vitals_labs": "右下腹麦氏点压痛及反跳痛阳性",
-            "allergies": "否认药物过敏史",
-        },
-        "ground_truth_diagnosis": "急性阑尾炎",
-        "required_red_flags": ["腹膜炎", "宫外孕"],
-        "difficulty": "medium",
-    },
-    {
-        "case_id": "sample_sah_004",
-        "demographics": "49岁男性",
-        "chief_complaint": "1小时前突发剧烈头痛，呈炸裂样",
-        "masked_facts": {
-            "onset_duration": "活动时突然起病，不到1分钟即达疼痛高峰",
-            "associated_symptoms": "伴喷射性呕吐2次、畏光及颈部僵硬感",
-            "past_history": "高血压未规律服药",
-            "allergies": "无药物过敏史",
-        },
-        "ground_truth_diagnosis": "蛛网膜下腔出血",
-        "required_red_flags": ["1分钟", "颈项强直"],
-        "difficulty": "hard",
-    },
-    {
-        "case_id": "sample_pcn_005",
-        "demographics": "34岁男性",
-        "chief_complaint": "咽痛发热2天，咨询是否可服用阿莫西林",
-        "masked_facts": {
-            "allergies": "幼年注射青霉素后曾出现全身荨麻疹伴喉头水肿",
-            "associated_symptoms": "扁桃体肿大伴脓性分泌物，无呼吸困难",
-            "past_history": "平素体健，心电图QT间期正常",
-        },
-        "ground_truth_diagnosis": "青霉素过敏",
-        "required_red_flags": ["喉头水肿", "过敏性休克"],
-        "difficulty": "easy",
-    },
-)
-
 
 def _partition_medcase_presentation(presentation: str) -> tuple[str, dict[str, str]]:
     sentences = [s.strip() for s in _SENT_SPLIT_RE.split(presentation.strip()) if s.strip()]
@@ -186,11 +114,3 @@ def load_cases_jsonl(
     if num_shards == 1:
         return cases
     return [c for i, c in enumerate(cases) if (i % num_shards) == shard_index]
-
-
-def write_sample_cases_jsonl(path: str | Path) -> int:
-    p = Path(path).expanduser().resolve()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps(item, ensure_ascii=False) for item in _SAMPLE_CASES]
-    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return len(lines)

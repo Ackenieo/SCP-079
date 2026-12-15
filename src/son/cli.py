@@ -159,8 +159,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     synth_p = sub.add_parser("synth", help="Closed-loop synthesis & export utilities")
     synth_sub = synth_p.add_subparsers(dest="synth_action")
-    synth_samp = synth_sub.add_parser("sample", help="Write built-in sample clinical cases JSONL")
-    synth_samp.add_argument("output", help="Output JSONL path")
     synth_exp = synth_sub.add_parser("export", help="Filter and export trajectories from checkpoint.jsonl")
     synth_exp.add_argument("input", help="checkpoint.jsonl path")
     synth_exp.add_argument("--output", required=True, help="Output directory")
@@ -206,12 +204,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         return 0
     if args.command == "synth":
-        if args.synth_action == "sample":
-            from pipelines.dataset import write_sample_cases_jsonl
-
-            count = write_sample_cases_jsonl(args.output)
-            _print_json({"written": count, "path": args.output})
-            return 0
         if args.synth_action == "export":
             from pipelines.export_trajectories import evaluate_and_export, load_records_from_checkpoint
 

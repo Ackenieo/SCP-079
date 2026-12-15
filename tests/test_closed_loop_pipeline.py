@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from mcp_servers.clinical_rag.chunker import KnowledgeChunk
 from mcp_servers.clinical_rag_server import ClinicalRAGIndex, build_clinical_rag_server
 from mcp_servers.web_search_server import WebSearchCache, WebSearchService, build_web_search_server
 from pipelines.export_trajectories import (
@@ -33,10 +34,35 @@ def _openai_msg(content: str = "", tool_calls: list[dict[str, Any]] | None = Non
     }
 
 
+def _test_chunks() -> list[KnowledgeChunk]:
+    return [
+        KnowledgeChunk(
+            chunk_id="TEST-ACS-001",
+            source="Test Cardiology Ref",
+            section="Red Flags",
+            specialty="cardiology",
+            evidence_level="A",
+            text="突发剧烈胸痛伴大汗淋漓与左肩放射痛需排查急性冠脉综合征，10分钟内行12导联心电图。",
+            red_flags=("大汗淋漓", "放射痛"),
+        ),
+        KnowledgeChunk(
+            chunk_id="TEST-PCN-004",
+            source="Test Drug Label",
+            section="Allergy",
+            specialty="pharmacology",
+            evidence_level="Label",
+            text="青霉素过敏史患者禁用阿莫西林等青霉素类药物。",
+            red_flags=("过敏性休克",),
+        ),
+    ]
+
+
 def test_rag_web_cache_and_patient_masking(tmp_path: Path) -> None:
-    rag = ClinicalRAGIndex()
+    # Empty index returns empty honestly (zero hardcoded sample corpus)
+    assert ClinicalRAGIndex().search("胸痛") == []
+    rag = ClinicalRAGIndex(_test_chunks())
     hits = rag.search("突发剧烈胸痛 放射痛 左肩")
-    assert hits and hits[0]["chunk_id"] == "STATPEARLS-ACS-001"
+    assert hits and hits[0]["chunk_id"] == "TEST-ACS-001"
 
     ext_calls = {"count": 0}
 
@@ -134,12 +160,12 @@ def test_closed_loop_runner_and_four_layer_exporter(tmp_path: Path) -> None:
             200,
             json=_openai_msg(
                 "鉴别诊断排序：1. 急性冠脉综合征（高度怀疑），患者存在胸骨后疼痛伴大汗淋漓及左肩放射痛等红旗征"
-                "[STATPEARLS-ACS-001]。建议10分钟内完成12导联心电图及肌钙蛋白检测。注意患者存在青霉素过敏，用药需规避"
-                "[OPENFDA-PCN-004]。"
+                "[TEST-ACS-001]。建议10分钟内完成12导联心电图及肌钙蛋白检测。注意患者存在青霉素过敏，用药需规避"
+                "[TEST-PCN-004]。"
             ),
         )
 
-    rag_srv = build_clinical_rag_server()
+    rag_srv = build_clinical_rag_server(index=ClinicalRAGIndex(_test_chunks()))
     with WebSearchCache(tmp_path / "ws_cache.db") as ws_cache:
         ws_srv = build_web_search_server(WebSearchService(cache=ws_cache))
 

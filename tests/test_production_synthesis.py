@@ -31,7 +31,7 @@ from mcp_servers.web_search_server import (
     WebSearchService,
     build_web_search_server,
 )
-from pipelines.dataset import load_cases_jsonl, write_sample_cases_jsonl
+from pipelines.dataset import load_cases_jsonl
 from pipelines.export_trajectories import (
     ClinicalJudge,
     TrajectoryRecord,
@@ -438,16 +438,12 @@ def test_citation_faithfulness_judge_redaction_and_cli(tmp_path: Path) -> None:
     assert "sk-secretkey9876543210" not in serialized
     assert sft_row["judge"]["used_llm"] is True
 
-    # CLI smoke: rag ingest + synth sample + synth export
+    # CLI smoke: rag ingest + synth export
     md_doc = tmp_path / "guide.md"
     md_doc.write_text("# Pneumonia\nObtain chest X-ray and pulse oximetry.\n", encoding="utf-8")
     rag_db = tmp_path / "cli_rag.db"
     assert cli_main(["rag", "ingest", str(md_doc), "--db", str(rag_db)]) == 0
     assert rag_db.exists()
-
-    sample_cases = tmp_path / "sample_cases.jsonl"
-    assert cli_main(["synth", "sample", str(sample_cases)]) == 0
-    assert len(load_cases_jsonl(sample_cases)) == 5
 
     ckpt = tmp_path / "ckpt.jsonl"
     ckpt.write_text(

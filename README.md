@@ -1,4 +1,4 @@
-# chm is my son (SCP-079 Clean-Room Core)
+# 陈洪明我儿子之superdoctor (SCP-079 Clean-Room Core)
 
 A clean-room personal medical companion core with an isolated closed-loop clinical data synthesis runner:
 

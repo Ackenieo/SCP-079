@@ -1,0 +1,104 @@
+runtime:
+  mode: companion # companion | data_synth
+  profile: default
+  max_iterations: 16
+  compact_threshold_messages: 40
+
+llm:
+  base_url: "https://api.openai.com/v1"
+  api_key_env: "OPENAI_API_KEY"
+  model: "gpt-4o-mini"
+  timeout_seconds: 60.0
+  max_retries: 2
+  temperature: 0.2
+
+memory:
+  soft_char_limit: 4000
+  user_char_limit: 2000
+  require_clinical_approval: true
+  taint_guard: true
+  redirect_clinical_from_soft: true
+
+skills:
+  allow_self_evolution: true
+  curator_enabled: true
+
+tools:
+  enabled_toolsets:
+    - medical_loop
+    - companion
+  include: []
+  exclude: []
+
+backends:
+  default: local
+  local:
+    timeout_seconds: 60
+  docker:
+    image: "python:3.11-slim"
+    network_enabled: false
+    memory_limit: "512m"
+    volumes: []
+  modal:
+    app_name: "son-sandbox"
+  daytona:
+    api_url: "https://app.daytona.io/api"
+    target: "default"
+  ssh:
+    host: ""
+    user: ""
+    port: 22
+    key_path_env: "SSH_KEY_PATH"
+
+mcp_servers:
+  clinical-rag-mcp:
+    transport: stdio
+    command: ["python", "-m", "mcp_servers.clinical_rag_server"]
+    include: ["clinical_rag_search"]
+    exclude: []
+    enabled: false
+  web-search-mcp:
+    transport: stdio
+    command: ["python", "-m", "mcp_servers.web_search_server"]
+    include: ["web_search"]
+    exclude: []
+    enabled: false
+
+gateway:
+  enabled: false
+  telegram:
+    token_env: "TELEGRAM_BOT_TOKEN"
+  discord:
+    token_env: "DISCORD_BOT_TOKEN"
+  slack:
+    token_env: "SLACK_BOT_TOKEN"
+  wechat:
+    app_id: ""
+    secret_env: "WECHAT_APP_SECRET"
+  feishu:
+    app_id: ""
+    secret_env: "FEISHU_APP_SECRET"
+
+browser:
+  engine: chromium
+  cdp_url: "http://127.0.0.1:9222"
+  headless: true
+
+speech:
+  tts:
+    provider: openai_compat
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini-tts"
+    voice: "alloy"
+  stt:
+    provider: openai_compat
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini-transcribe"
+
+cron:
+  enabled: true
+  tick_seconds: 30
+
+security_hooks:
+  enabled: true
+  providers: []

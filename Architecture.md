@@ -30,7 +30,7 @@
 
 - `src/son/__init__.py`：顶层包导出（核心版本与公共入口符号）
 - `src/son/__main__.py`：支持 `python -m son` 直接调用 `son.cli.main`
-- `src/son/cli.py`：精简 CLI 与 REPL 入口（`son -q`、`son chat`、`son mcp test`、`son memory`、`son cron`、`son rag ingest`、`son synth sample|export`）
+- `src/son/cli.py`：精简 CLI 与 REPL 入口（`son -q`、`son chat`、`son mcp test`、`son memory`、`son cron`、`son rag ingest`、`son synth export`）
 - `src/son/config.py`：基于 Pydantic 不可变模型的声明式配置加载与校验（`SonConfig`、`load_config`、`RuntimeMode`）
 - `src/son/paths.py`：基于 `ContextVar` 的 Profile 作用域目录解析与 `data_synth` 临时隔离上下文（`get_son_home`、`ephemeral_case_home`）
 - `src/son/llm.py`：纯 OpenAI 兼容 `/chat/completions` 客户端（零厂商 OAuth、指数退避重试、回环地址自动绕过系统代理 `trust_env_for_url`）
@@ -224,7 +224,7 @@
 - `mcp_servers/clinical_rag/chunker.py`：医学语料切分与多格式导入（`.jsonl`/`.json`/`.md`/`.txt`）及中英医学分词
 - `mcp_servers/clinical_rag/clients.py`：OpenAI 兼容 `/embeddings` 客户端与 Cohere/Jina/BGE `/rerank` 客户端（回环自动绕过代理）
 - `mcp_servers/clinical_rag/store.py`：SQLite 持久化语料/float32 向量库（`PersistentClinicalStore`）与 BM25+Dense+RRF+Rerank 混合检索器（`HybridClinicalRetriever`）
-- `mcp_servers/clinical_rag_server.py`：`clinical-rag-mcp` 服务入口（暴露 `clinical_rag_search`/`clinical_rag_get_chunk`/`clinical_rag_stats` 及内置示例医学语料）
+- `mcp_servers/clinical_rag_server.py`：`clinical-rag-mcp` 服务入口（暴露 `clinical_rag_search`/`clinical_rag_get_chunk`/`clinical_rag_stats`，空库诚实返回空结果）
 - `mcp_servers/lightrag_mcp_server.py`：`lightrag-mcp` 桥接服务入口（对接本地 LightRAG `:9621`，暴露 `lightrag_query_data`/`lightrag_query`/`lightrag_health`）
 - `mcp_servers/web_search_server.py`：`web-search-mcp` 服务入口（SQLite TTL 查询/网页缓存、SearXNG/Tavily/Brave/DDG 多源回退、令牌桶限流与网页抓取 `web_fetch_page`）
 
@@ -235,7 +235,7 @@
 > 规划作用：驱动“初诊问询 → RAG/搜索检索 → 缺口核查 → 二次追问确认 → 引用收敛”5 阶段医疗闭环数据合成、断点续跑与 4 层质检导出（SFT/GRPO JSONL）。
 
 - `pipelines/__init__.py`：数据合成流水线包标记
-- `pipelines/dataset.py`：临床病例集加载器（兼容原生与 `MedCaseReasoning` 格式）、去重、分片与样例数据生成
+- `pipelines/dataset.py`：临床病例集加载器（兼容原生与 `MedCaseReasoning` 格式）、去重与分片
 - `pipelines/patient_simulator.py`：信息遮蔽患者模拟器（首轮仅吐主诉/人口学信息、按问揭露细节、防 Ground Truth 泄露与揭露账本）
 - `pipelines/run_closed_loop.py`：5 阶段双端闭环运行器（并发批跑、SQLite/JSONL 断点续跑 `CheckpointLedger`、成本上限与 CLI）
 - `pipelines/export_trajectories.py`：4 层轨迹硬过滤（闭环结构/工具合规/格式去噪/结果一致性）、`chunk_id` 引用忠实度核验、4 维 `ClinicalJudge` 打分与 PHI/密钥脱敏导出

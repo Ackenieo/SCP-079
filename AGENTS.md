@@ -74,13 +74,14 @@
 
 ---
 
-## 4. 五大系统硬性不变量
+## 4. 六大系统硬性不变量
 
 1. **Prompt 缓存前缀冻结**：`AgentCore._frozen_system_prompt` 在会话启动时一次性装配并冻结，回合中严禁改写历史消息或热切换工具集/记忆（唯一合法例外是 `ContextCompressor` 上下文压缩）。
 2. **双模式强隔离（防训练数据串味）**：`mode=data_synth` 下每个病例强制独立临时目录（`ContextVar` 作用域），彻底禁用跨会话记忆读写、Skill 自动沉淀及 `companion`/`cron`/`memory`/`connectors` 工具集；`mode=companion` 才挂载持久化目录并开启自进化。
 3. **双区记忆与 ATK-06 防投毒**：`soft_persona`（偏好/习惯/称呼）放开自进化；`clinical_facts`（过敏史/慢病/长期用药/既往史）严禁由外部搜索/RAG/受污染上下文自动写入，必须经 `WriteApprovalQueue` 主人显式确认（HITL）并记录来源时间戳。
 4. **MCP 供应链治理与纯 OpenAI 协议（ATK-04/05）**：严禁引入厂商专有 OAuth/SDK（只留标准 OpenAI 兼容 API），本地回环地址（`127.0.0.1`/`localhost`/`::1`）强制绕过系统代理；所有 MCP 工具标记 `untrusted_output=True`，注册前必过 `scan_mcp_tool_docstring` 与 `MCPSchemaLockStore` SHA-256 锁。
 5. **Windows/Python 3.14 卫生与安全预留**：文本读写显式 `encoding="utf-8"`；SQLite 与 `httpx.Client` 用完即关防句柄锁；可选重依赖（`openai`/`mcp`/`fastmcp`/`croniter`/`playwright`）禁止顶层硬导入；`HookBus`（`ModelHook`/`ToolMiddleware`/`GatewayHook`）保持零开销透传接口供后续网安护栏无痛挂载。
+6. **生产代码零硬编码样例/假语料红线**：严禁在 `src/`、`mcp_servers/`、`pipelines/` 中内置 `SAMPLE_*` 假知识块、硬编码示例病例、演示数据生成子命令或“空库自动灌入假数据”的兜底逻辑；真实语料与病例一律由外部配置/数据路径/LightRAG 注入，空库必须诚实返回空结果；测试所需最小桩数据仅允许在 `tests/` 内用 `tmp_path` 动态构造。
 
 ---
 

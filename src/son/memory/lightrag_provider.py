@@ -7,7 +7,6 @@ from typing import Any
 
 import httpx
 
-from son.config import RuntimeMode
 from son.llm import trust_env_for_url
 from son.memory.provider import MemoryProvider, RecallStatus
 
@@ -64,11 +63,10 @@ class LightRAGMemoryProvider(MemoryProvider):
         session_id: str,
         *,
         son_home: Path,
-        mode: RuntimeMode,
         **kwargs: Any,
     ) -> None:
         del session_id, son_home, kwargs
-        self._enabled = mode == "companion"
+        self._enabled = True
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         del session_id

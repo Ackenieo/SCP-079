@@ -1,14 +1,10 @@
-"""Memory & session search tool registration (companion mode only)."""
+"""Memory & session search tool registration."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from son.tools.registry import ToolRegistry, ToolSpec
-
-
-def _is_companion_mode(ctx: dict[str, Any]) -> bool:
-    return ctx.get("mode", "companion") == "companion"
 
 
 def register_memory_tools(registry: ToolRegistry) -> None:
@@ -82,7 +78,6 @@ def register_memory_tools(registry: ToolRegistry) -> None:
                 },
             },
             handler=_handle_memory_manage,
-            check_fn=_is_companion_mode,
         )
     )
     registry.register(
@@ -112,7 +107,6 @@ def register_memory_tools(registry: ToolRegistry) -> None:
                 "required": ["category", "value"],
             },
             handler=_handle_clinical_facts_propose,
-            check_fn=_is_companion_mode,
         )
     )
     registry.register(
@@ -129,6 +123,5 @@ def register_memory_tools(registry: ToolRegistry) -> None:
                 "required": ["query"],
             },
             handler=_handle_session_search,
-            check_fn=_is_companion_mode,
         )
     )

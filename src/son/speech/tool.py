@@ -96,7 +96,6 @@ def register_speech_tools(
                 "required": ["text", "output_path"],
             },
             handler=_handle_tts,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
         )
     )
     registry.register(
@@ -114,7 +113,6 @@ def register_speech_tools(
                 "required": ["audio_path"],
             },
             handler=_handle_stt,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
         )
     )
     registry.register(
@@ -124,6 +122,5 @@ def register_speech_tools(
             description="Inspect configured speech providers, active TTS leases, and audio tooling status.",
             parameters={"type": "object", "properties": {}},
             handler=_handle_status,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
         )
     )

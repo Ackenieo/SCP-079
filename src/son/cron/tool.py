@@ -1,4 +1,4 @@
-"""Cron management tool (disabled in data_synth mode)."""
+"""Cron management tool."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def register_cron_tools(
         ToolSpec(
             name="cron_manage",
             toolset="companion",
-            description="Create, list, or remove recurring reminder cron jobs (companion mode only).",
+            description="Create, list, or remove recurring reminder cron jobs.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -51,6 +51,5 @@ def register_cron_tools(
                 "required": ["action"],
             },
             handler=_handle_cron,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
         )
     )

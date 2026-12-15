@@ -415,7 +415,7 @@ def test_vad_voice_chat_session_and_tools_mode_gating(tmp_path: Path) -> None:
     assert captured is not None and len(captured) > frame_samples * 4
 
     with scoped_home(tmp_path / "voice_session_home"):
-        cfg_comp = load_config().with_mode("companion")
+        cfg_comp = load_config()
         prompts_seen: list[str] = []
 
         def _llm_handler(req: httpx.Request) -> httpx.Response:
@@ -458,15 +458,8 @@ def test_vad_voice_chat_session_and_tools_mode_gating(tmp_path: Path) -> None:
             assert o3.status == "ignored_echo"
             assert o4.status == "stopped" and sess.stopped is True
 
-        # data_synth refuses VoiceChatSession & blocks speech tools
-        cfg_synth = load_config().with_mode("data_synth")
-        with AgentCore(cfg_synth, llm_client=llm) as synth_agent:
-            with pytest.raises(RuntimeError):
-                VoiceChatSession(synth_agent, stt, tts)
-
     reg = ToolRegistry()
     register_speech_tools(reg, tts=tts, stt=stt)
-    assert reg.dispatch("speech_status", {}, context={"mode": "data_synth"}).blocked is True
-    status = reg.dispatch("speech_status", {}, context={"mode": "companion"})
+    status = reg.dispatch("speech_status", {})
     assert not status.blocked
     assert json.loads(status.output)["tts_provider"] == "openai_compat"

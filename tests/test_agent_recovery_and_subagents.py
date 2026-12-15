@@ -77,7 +77,7 @@ def test_agent_live_failover_overflow_and_credential_rotation(tmp_path: Path) ->
 
     pool = CredentialPool([CredentialEntry("k1", "key_one"), CredentialEntry("k2", "key_two")])
     llm = OpenAICompatClient(LLMConfig(max_retries=0), transport=httpx.MockTransport(_handler))
-    cfg = load_config().with_mode("companion")
+    cfg = load_config()
 
     with scoped_home(tmp_path / "rec_home"):
         with AgentCore(
@@ -126,7 +126,7 @@ def test_agent_sse_streaming_and_empty_nudge(tmp_path: Path) -> None:
         return httpx.Response(200, text=sse, headers={"Content-Type": "text/event-stream"})
 
     llm = OpenAICompatClient(LLMConfig(max_retries=0), transport=httpx.MockTransport(_handler))
-    cfg = load_config().with_mode("companion")
+    cfg = load_config()
     cb = StreamCallbacks(on_text_delta=lambda d: deltas.append(d))
 
     with scoped_home(tmp_path / "sse_home"):
@@ -160,14 +160,15 @@ def test_auxiliary_subagents_telemetry_and_voice_route(tmp_path: Path) -> None:
             lambda r: httpx.Response(200, json=_ok_payload('{"summary": "done sk-secretkey1234567890"}'))
         ),
     )
-    cfg = load_config().with_mode("data_synth")
+    cfg = load_config()
     mgr = SubagentManager(parent_config=cfg, agent_factory=AgentCore, llm_client=sub_llm, depth=0, max_depth=1)
-    batch = mgr.run_batch(
-        [
-            SubagentSpec(role="reviewer-1", prompt="Check guideline A"),
-            SubagentSpec(role="reviewer-2", prompt="Check guideline B"),
-        ]
-    )
+    with scoped_home(tmp_path / "sub_home"):
+        batch = mgr.run_batch(
+            [
+                SubagentSpec(role="reviewer-1", prompt="Check guideline A"),
+                SubagentSpec(role="reviewer-2", prompt="Check guideline B"),
+            ]
+        )
     assert len(batch) == 2
     assert all(r.status == "completed" for r in batch)
     assert all("[REDACTED_API_KEY]" in r.output for r in batch)
@@ -184,9 +185,9 @@ def test_auxiliary_subagents_telemetry_and_voice_route(tmp_path: Path) -> None:
     emitter.emit("turn_summary", iterations=1, cost_usd=cost)
     assert (tmp_path / "telemetry.jsonl").exists()
 
-    # VoiceTurnRouter end-to-end in companion mode, refused in data_synth
+    # VoiceTurnRouter end-to-end
     with scoped_home(tmp_path / "voice_home"):
-        comp_cfg = load_config().with_mode("companion")
+        comp_cfg = load_config()
         voice_llm = OpenAICompatClient(
             LLMConfig(max_retries=0),
             transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_ok_payload("Please take your medicine."))),
@@ -203,7 +204,3 @@ def test_auxiliary_subagents_telemetry_and_voice_route(tmp_path: Path) -> None:
             assert vres.transcript == "Medicine reminder?"
             assert vres.response_text == "Please take your medicine."
             assert out_audio.read_bytes() == b"MP3DATA"
-
-        with AgentCore(cfg, llm_client=voice_llm) as synth_agent:
-            with pytest.raises(RuntimeError):
-                VoiceTurnRouter(synth_agent, stt, tts)

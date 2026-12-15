@@ -1,6 +1,6 @@
-"""Clean-room dual-mode medical companion & closed-loop synthesis core."""
+"""Clean-room medical companion & closed-loop synthesis core."""
 
-from son.config import RuntimeMode, SonConfig, load_config
+from son.config import SonConfig, load_config
 from son.paths import (
     approvals_path,
     cache_dir,
@@ -18,7 +18,6 @@ __version__ = "0.1.0"
 
 __all__ = [
     "__version__",
-    "RuntimeMode",
     "SonConfig",
     "load_config",
     "get_son_home",

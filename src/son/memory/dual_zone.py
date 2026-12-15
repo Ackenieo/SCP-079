@@ -1,4 +1,4 @@
-"""Mode-aware DualZoneMemory facade coordinating SoftMemoryStore + ClinicalFactsStore."""
+"""DualZoneMemory facade coordinating SoftMemoryStore + ClinicalFactsStore."""
 
 from __future__ import annotations
 
@@ -6,23 +6,21 @@ from pathlib import Path
 from typing import Any, Literal
 
 from son.approval import WriteApprovalQueue
-from son.config import MemoryConfig, RuntimeMode
+from son.config import MemoryConfig
 from son.memory.clinical import ClinicalCategory, ClinicalFactsStore
 from son.memory.store import SoftMemoryStore, SoftTarget
 
 
 class DualZoneMemory:
-    """Mode-aware facade coordinating SoftMemoryStore + ClinicalFactsStore."""
+    """Facade coordinating SoftMemoryStore + ClinicalFactsStore."""
 
     def __init__(
         self,
         *,
-        mode: RuntimeMode,
         config: MemoryConfig | None = None,
         base_dir: str | Path | None = None,
         approval_queue: WriteApprovalQueue | None = None,
     ) -> None:
-        self.mode = mode
         self.config = config or MemoryConfig()
         self.approval_queue = approval_queue or WriteApprovalQueue()
         self.soft = SoftMemoryStore(
@@ -38,14 +36,8 @@ class DualZoneMemory:
             require_approval=self.config.require_clinical_approval,
         )
 
-    @property
-    def enabled(self) -> bool:
-        return self.mode == "companion"
-
     def frozen_snapshot(self) -> str:
-        """Build session-start read-only memory block (always empty in data_synth mode)."""
-        if not self.enabled:
-            return ""
+        """Build session-start read-only memory block."""
         parts = [p for p in (self.soft.snapshot(), self.clinical.snapshot()) if p]
         return "\n\n".join(parts)
 
@@ -59,12 +51,6 @@ class DualZoneMemory:
         source_session_id: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
-        if not self.enabled:
-            return {
-                "success": False,
-                "blocked": True,
-                "error": "Memory writes are disabled in data_synth mode.",
-            }
         if action == "add":
             return self.soft.add(
                 target, content, source_session_id=source_session_id, tainted=tainted
@@ -89,12 +75,6 @@ class DualZoneMemory:
         source_session_id: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
-        if not self.enabled:
-            return {
-                "success": False,
-                "blocked": True,
-                "error": "Memory writes are disabled in data_synth mode.",
-            }
         return self.soft.apply_operations(
             target, operations, source_session_id=source_session_id, tainted=tainted
         )
@@ -108,12 +88,6 @@ class DualZoneMemory:
         source_session_id: str = "",
         tainted: bool = False,
     ) -> dict[str, Any]:
-        if not self.enabled:
-            return {
-                "success": False,
-                "blocked": True,
-                "error": "Clinical fact mutations are disabled in data_synth mode.",
-            }
         return self.clinical.propose_update(
             category=category,
             value=value,
@@ -134,8 +108,6 @@ class DualZoneMemory:
     def health(self) -> dict[str, Any]:
         ok, count = self.clinical.verify_ledger_integrity()
         return {
-            "mode": self.mode,
-            "enabled": self.enabled,
             "soft": self.soft.stats(),
             "clinical_ledger_ok": ok,
             "clinical_ledger_entries": count,

@@ -30,12 +30,11 @@ def _openai_json(content: str = "", tool_calls: list[dict[str, Any]] | None = No
 
 def test_config_and_scoped_home(tmp_path: Path) -> None:
     cfg_file = tmp_path / "cfg.yaml"
-    cfg_file.write_text("runtime:\n  mode: data_synth\nllm:\n  model: qwen-max\n", encoding="utf-8")
+    cfg_file.write_text("runtime:\n  profile: clinical\nllm:\n  model: qwen-max\n", encoding="utf-8")
 
     cfg = load_config(cfg_file)
-    assert cfg.runtime.mode == "data_synth"
+    assert cfg.runtime.profile == "clinical"
     assert cfg.llm.model == "qwen-max"
-    assert cfg.with_mode("companion").runtime.mode == "companion"
 
     before = get_son_home()
     custom = tmp_path / "profile_a"
@@ -107,7 +106,7 @@ def test_agent_prompt_cache_invariant_and_tool_loop(tmp_path: Path) -> None:
         return httpx.Response(200, json=payload)
 
     transport = httpx.MockTransport(_handler)
-    cfg = load_config().with_mode("companion")
+    cfg = load_config()
     client = OpenAICompatClient(LLMConfig(max_retries=0), transport=transport)
 
     with scoped_home(tmp_path / "home"):

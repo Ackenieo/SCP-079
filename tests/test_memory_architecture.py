@@ -46,8 +46,8 @@ class _RecordingProvider(MemoryProvider):
     def name(self) -> str:
         return self._name
 
-    def initialize(self, session_id: str, *, son_home: Path, mode: Any, **kwargs: Any) -> None:
-        del session_id, mode, kwargs
+    def initialize(self, session_id: str, *, son_home: Path, **kwargs: Any) -> None:
+        del session_id, kwargs
         self.initialized_home = son_home
 
     def system_prompt_block(self) -> str:
@@ -150,7 +150,7 @@ def test_soft_store_delimiter_typography_match_batch_and_drift_guards(tmp_path: 
 def test_clinical_ledger_integrity_and_tamper_detection(tmp_path: Path) -> None:
     with scoped_home(tmp_path / "home"):
         q = WriteApprovalQueue()
-        mem = DualZoneMemory(mode="companion", approval_queue=q)
+        mem = DualZoneMemory(approval_queue=q)
         p1 = mem.propose_clinical("allergies", "Penicillin")
         p2 = mem.propose_clinical("medications", "Metformin 500mg BID")
         mem.approve_clinical(p1["item_id"], confirmed_by="owner")
@@ -191,19 +191,13 @@ def test_memory_manager_lifecycle_caps_isolation_redaction_and_gate(tmp_path: Pa
     gate.release(t2, succeeded=True)
     assert gate.snapshot()["open"] is False
 
-    # data_synth hard gate forbids external provider
-    with scoped_home(tmp_path / "synth_home"):
-        dz_synth = DualZoneMemory(mode="data_synth")
-        with pytest.raises(RuntimeError, match="data_synth"):
-            MemoryManager(mode="data_synth", dual_zone=dz_synth, external_provider=_RecordingProvider())
-
-    # Companion mode full lifecycle + single external provider cap + ContextVar + redaction + profile scope
+    # Full lifecycle + single external provider cap + ContextVar + redaction + profile scope
     home_a = (tmp_path / "profile_a").resolve()
     home_b = (tmp_path / "profile_b").resolve()
     with scoped_home(home_a):
         ext = _RecordingProvider("ext1")
-        dz = DualZoneMemory(mode="companion")
-        mgr = MemoryManager(mode="companion", dual_zone=dz, external_provider=ext)
+        dz = DualZoneMemory()
+        mgr = MemoryManager(dual_zone=dz, external_provider=ext)
         with pytest.raises(ValueError, match="already registered"):
             mgr.register_external_provider(_RecordingProvider("ext2"))
 

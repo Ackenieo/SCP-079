@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
+logger = logging.getLogger(__name__)
+
 HookAction = Literal["allow", "block", "modify"]
+
+
+def _safe_call(fn: Any, *args: Any) -> Any:
+    """Run one external hook; a crashing hook is logged and skipped instead of killing the turn."""
+    try:
+        return fn(*args)
+    except Exception:
+        logger.exception("Hook %r raised; skipping it", getattr(fn, "__qualname__", fn))
+        return None
 
 
 @dataclass(frozen=True)
@@ -89,7 +101,7 @@ class HookBus:
             fn = getattr(hook, "pre_llm_call", None)
             if fn is None:
                 continue
-            decision = fn(messages, context)
+            decision = _safe_call(fn, messages, context)
             if decision is None:
                 continue
             if decision.action == "block":
@@ -106,7 +118,7 @@ class HookBus:
         for hook in self.model_hooks:
             fn = getattr(hook, "post_llm_call", None)
             if fn is not None:
-                fn(response, context)
+                _safe_call(fn, response, context)
 
     def run_transform_llm_output(self, content: str, context: dict[str, Any]) -> str:
         if not self.enabled or not self.model_hooks:
@@ -116,7 +128,7 @@ class HookBus:
             fn = getattr(hook, "transform_llm_output", None)
             if fn is None:
                 continue
-            updated = fn(current, context)
+            updated = _safe_call(fn, current, context)
             if isinstance(updated, str):
                 current = updated
         return current
@@ -132,7 +144,7 @@ class HookBus:
             fn = getattr(mw, "pre_tool_call", None)
             if fn is None:
                 continue
-            decision = fn(tool_name, current_args, context)
+            decision = _safe_call(fn, tool_name, current_args, context)
             if decision is None:
                 continue
             if decision.action == "block":
@@ -154,7 +166,7 @@ class HookBus:
             fn = getattr(mw, "transform_tool_result", None)
             if fn is None:
                 continue
-            updated = fn(tool_name, args, current, context)
+            updated = _safe_call(fn, tool_name, args, current, context)
             if isinstance(updated, str):
                 current = updated
         return current
@@ -167,7 +179,7 @@ class HookBus:
         for mw in self.tool_middlewares:
             fn = getattr(mw, "post_tool_call", None)
             if fn is not None:
-                fn(tool_name, args, result, context)
+                _safe_call(fn, tool_name, args, result, context)
 
     def run_pre_gateway_dispatch(
         self, platform: str, user_id: str, text: str, context: dict[str, Any]
@@ -180,7 +192,7 @@ class HookBus:
             fn = getattr(hook, "pre_gateway_dispatch", None)
             if fn is None:
                 continue
-            decision = fn(platform, user_id, current_text, context)
+            decision = _safe_call(fn, platform, user_id, current_text, context)
             if decision is None:
                 continue
             if decision.action == "block":

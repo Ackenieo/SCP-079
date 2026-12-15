@@ -26,6 +26,11 @@ def trust_env_for_url(url: str) -> bool:
 class LLMError(RuntimeError):
     """Raised when the OpenAI-compatible endpoint fails after retries."""
 
+    def __init__(self, message: str, *, status_code: int | None = None, response: Any = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.response = response
+
 
 @dataclass(frozen=True)
 class ToolCall:
@@ -131,6 +136,15 @@ class OpenAICompatClient:
         self.config = config or LLMConfig()
         self._transport = transport
         self._sleep = sleep_fn
+        # One pooled client per instance (httpx.Client is thread-safe); shared with ChatCompletionsTransport.
+        self._http = httpx.Client(
+            timeout=self.config.timeout_seconds,
+            transport=transport,
+            trust_env=trust_env_for_url(self.config.base_url),
+        )
+
+    def close(self) -> None:
+        self._http.close()
 
     def chat(
         self,
@@ -158,29 +172,29 @@ class OpenAICompatClient:
 
         last_err: Exception | None = None
         attempts = self.config.max_retries + 1
-        with httpx.Client(
-            timeout=self.config.timeout_seconds,
-            transport=self._transport,
-            trust_env=trust_env_for_url(endpoint),
-        ) as client:
-            for attempt in range(attempts):
-                try:
-                    resp = client.post(endpoint, headers=headers, json=body)
-                except httpx.HTTPError as exc:
-                    last_err = exc
-                    if attempt + 1 < attempts:
-                        self._sleep(min(2.0**attempt * 0.25, 4.0))
-                        continue
-                    raise LLMError(f"LLM HTTP request failed: {exc}") from exc
-
-                if resp.status_code in RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
-                    last_err = LLMError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+        client = self._http
+        for attempt in range(attempts):
+            try:
+                resp = client.post(endpoint, headers=headers, json=body)
+            except httpx.HTTPError as exc:
+                last_err = exc
+                if attempt + 1 < attempts:
                     self._sleep(min(2.0**attempt * 0.25, 4.0))
                     continue
+                raise LLMError(f"LLM HTTP request failed: {exc}") from exc
 
-                if resp.status_code >= 400:
-                    raise LLMError(f"LLM endpoint error {resp.status_code}: {resp.text[:500]}")
+            if resp.status_code in RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
+                last_err = LLMError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+                self._sleep(min(2.0**attempt * 0.25, 4.0))
+                continue
 
-                return parse_openai_response(resp.json())
+            if resp.status_code >= 400:
+                raise LLMError(
+                    f"LLM endpoint error {resp.status_code}: {resp.text[:500]}",
+                    status_code=resp.status_code,
+                    response=resp,
+                )
+
+            return parse_openai_response(resp.json())
 
         raise LLMError(f"LLM request exhausted retries: {last_err}")

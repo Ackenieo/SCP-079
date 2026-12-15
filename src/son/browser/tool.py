@@ -42,7 +42,6 @@ def register_browser_tools(
                 "required": ["action"],
             },
             handler=_handle_browser,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
             untrusted_output=True,
         )
     )

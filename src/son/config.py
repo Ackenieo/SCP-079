@@ -9,15 +9,12 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-RuntimeMode = Literal["companion", "data_synth"]
-
 
 class FrozenModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
 
 class RuntimeConfig(FrozenModel):
-    mode: RuntimeMode = "companion"
     profile: str = "default"
     max_iterations: int = Field(default=16, ge=1, le=200)
     compact_threshold_messages: int = Field(default=40, ge=6)
@@ -221,19 +218,13 @@ class SonConfig(FrozenModel):
     cron: CronConfig = Field(default_factory=CronConfig)
     security_hooks: SecurityHooksConfig = Field(default_factory=SecurityHooksConfig)
 
-    def with_mode(self, mode: RuntimeMode) -> SonConfig:
-        return self.model_copy(
-            update={"runtime": self.runtime.model_copy(update={"mode": mode})}
-        )
-
 
 def load_config(
     path: str | Path | None = None,
     *,
-    mode_override: RuntimeMode | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> SonConfig:
-    """Load YAML config into validated ``SonConfig`` with optional mode override."""
+    """Load YAML config into validated ``SonConfig``."""
     raw: dict[str, Any] = {}
     if path is not None:
         cfg_path = Path(path).expanduser()
@@ -246,7 +237,4 @@ def load_config(
             raw = loaded
     if overrides:
         raw = {**raw, **overrides}
-    cfg = SonConfig.model_validate(raw)
-    if mode_override is not None:
-        cfg = cfg.with_mode(mode_override)
-    return cfg
+    return SonConfig.model_validate(raw)

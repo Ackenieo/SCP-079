@@ -9,7 +9,7 @@ from typing import Sequence
 
 from son.agent import AgentCore
 from son.approval import WriteApprovalQueue
-from son.config import RuntimeMode, SonConfig, load_config
+from son.config import SonConfig, load_config
 from son.cron.scheduler import CronJobStore
 from son.memory import DualZoneMemory
 from son.tools.mcp_client import client_from_config
@@ -28,7 +28,6 @@ def _handle_repl_command(line: str, agent: AgentCore) -> bool:
     if cmd == "/status":
         _print_json(
             {
-                "mode": agent.mode,
                 "session_id": agent.session_id,
                 "model": agent.config.llm.model,
                 "tainted": agent.context_tainted,
@@ -51,16 +50,13 @@ def _handle_repl_command(line: str, agent: AgentCore) -> bool:
         item = agent.approval_queue.reject(parts[1], reason=reason, rejected_by="cli_owner")
         _print_json({"rejected": item.item_id, "reason": item.reason})
         return True
-    if cmd == "/mode":
-        print(f"Current mode: {agent.mode}")
-        return True
-    print(f"Unknown command: {cmd}. Available: /status /approvals /approve <id> /deny <id> /mode /exit")
+    print(f"Unknown command: {cmd}. Available: /status /approvals /approve <id> /deny <id> /exit")
     return True
 
 
 def _cmd_chat(cfg: SonConfig) -> int:
     with AgentCore(cfg) as agent:
-        print(f"son chat ready (mode={agent.mode}, session={agent.session_id}). Type /exit to quit.")
+        print(f"son chat ready (session={agent.session_id}). Type /exit to quit.")
         while True:
             try:
                 line = input("> ").strip()
@@ -102,19 +98,17 @@ def _cmd_mcp_test(cfg: SonConfig) -> int:
 
 def _cmd_memory(cfg: SonConfig, action: str, item_id: str | None = None) -> int:
     queue = WriteApprovalQueue()
-    mem = DualZoneMemory(mode=cfg.runtime.mode, config=cfg.memory, approval_queue=queue)
+    mem = DualZoneMemory(config=cfg.memory, approval_queue=queue)
     if action == "status":
         _print_json(
             {
-                "mode": cfg.runtime.mode,
-                "enabled": mem.enabled,
                 "provider": cfg.memory.provider,
                 "health": mem.health(),
                 "pending_approvals": [
                     {"item_id": i.item_id, "kind": i.kind, "summary": i.summary}
                     for i in queue.list_pending()
                 ],
-                "clinical_facts": mem.clinical.get_facts() if mem.enabled else {},
+                "clinical_facts": mem.clinical.get_facts(),
             }
         )
         return 0
@@ -131,7 +125,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="son", description="SCP-079 / son agent CLI")
     parser.add_argument("-q", "--query", help="Run a single query and print response")
     parser.add_argument("--config", help="Path to YAML config file")
-    parser.add_argument("--mode", choices=("companion", "data_synth"), help="Override runtime.mode")
 
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("chat", help="Start interactive chat REPL")
@@ -170,8 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    mode_override: RuntimeMode | None = args.mode
-    cfg = load_config(args.config, mode_override=mode_override)
+    cfg = load_config(args.config)
 
     if args.query:
         with AgentCore(cfg) as agent:

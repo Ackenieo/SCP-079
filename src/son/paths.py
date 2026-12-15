@@ -59,7 +59,7 @@ def ephemeral_case_home(
     base_dir: str | Path | None = None,
     cleanup: bool = True,
 ) -> Iterator[Path]:
-    """Create an isolated temporary SON_HOME for a single ``data_synth`` case."""
+    """Create an isolated temporary SON_HOME for a single batch case."""
     root = (
         Path(base_dir).expanduser().resolve()
         if base_dir is not None

@@ -53,8 +53,6 @@ class VoiceChatSession:
         audio_sink: Callable[[bytes, int], Any] | None = None,
         output_dir: str | Path | None = None,
     ) -> None:
-        if getattr(agent, "mode", "companion") != "companion":
-            raise RuntimeError("VoiceChatSession is only available in companion mode")
         self.agent = agent
         self.transcriber = stt if isinstance(stt, SpeechTranscriber) else SpeechTranscriber(provider=stt)
         self.tts = tts

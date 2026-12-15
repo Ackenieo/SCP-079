@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from son.config import RuntimeMode
 from son.memory.dual_zone import DualZoneMemory
 
 PRE_COMPRESS_CHECKPOINT_API_VERSION = 2
@@ -101,10 +100,9 @@ class MemoryProvider(ABC):
         session_id: str,
         *,
         son_home: Path,
-        mode: RuntimeMode,
         **kwargs: Any,
     ) -> None:
-        del session_id, son_home, mode, kwargs
+        del session_id, son_home, kwargs
 
     def system_prompt_block(self) -> str:
         """Static session-start block injected once into the frozen system prompt."""
@@ -170,10 +168,9 @@ class BuiltinDualZoneProvider(MemoryProvider):
         session_id: str,
         *,
         son_home: Path,
-        mode: RuntimeMode,
         **kwargs: Any,
     ) -> None:
-        del son_home, mode, kwargs
+        del son_home, kwargs
         self._session_id = session_id
 
     def system_prompt_block(self) -> str:
@@ -187,8 +184,6 @@ class BuiltinDualZoneProvider(MemoryProvider):
         require_checkpoint: bool = False,
     ) -> dict[str, Any]:
         del require_checkpoint
-        if not self.dual_zone.enabled:
-            return {"ok": True, "provider": self.name, "saved": 0, "skipped": "data_synth"}
         # Built-in store is explicitly curated; never auto-writes clinical_facts on compression.
         return {
             "ok": True,

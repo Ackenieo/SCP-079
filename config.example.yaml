@@ -1,5 +1,4 @@
 runtime:
-  mode: companion # companion | data_synth
   profile: default
   max_iterations: 16
   compact_threshold_messages: 40

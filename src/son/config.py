@@ -146,21 +146,52 @@ class BrowserConfig(FrozenModel):
 
 
 class TTSConfig(FrozenModel):
-    provider: Literal["openai_compat", "piper"] = "openai_compat"
+    provider: Literal["openai_compat", "piper", "command"] = "openai_compat"
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini-tts"
     voice: str = "alloy"
+    api_key_env: str = "OPENAI_API_KEY"
+    response_format: str = "mp3"
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    max_text_length: int | None = Field(default=None, ge=1)
+    normalize_markdown: bool = True
+    streaming: bool = False
+    stream_min_len: int = Field(default=12, ge=1)
+    keep_warm_seconds: float = Field(default=60.0, ge=0.0)
+    binary: str = "piper"
+    model_path: str = ""
+    command_template: str = ""
 
 
 class STTConfig(FrozenModel):
-    provider: Literal["openai_compat", "whisper"] = "openai_compat"
+    provider: Literal["openai_compat", "whisper", "command"] = "openai_compat"
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini-transcribe"
+    api_key_env: str = "OPENAI_API_KEY"
+    streaming: bool = False
+    streaming_model: str = "gpt-4o-mini-transcribe"
+    filter_hallucinations: bool = True
+    max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
+    binary: str = "whisper"
+    local_backend: Literal["auto", "faster_whisper", "cli"] = "auto"
+    local_model: str = "base"
+    device: str = "auto"
+    compute_type: str = "default"
+    idle_unload_seconds: float = Field(default=0.0, ge=0.0)
+    command_template: str = ""
+
+
+class VoiceModeConfig(FrozenModel):
+    stop_phrases: tuple[str, ...] = ("stop", "停止", "退出语音")
+    echo_similarity_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    vad_rms_threshold: float = Field(default=300.0, ge=1.0)
+    vad_silence_seconds: float = Field(default=1.2, gt=0.0)
 
 
 class SpeechConfig(FrozenModel):
     tts: TTSConfig = Field(default_factory=TTSConfig)
     stt: STTConfig = Field(default_factory=STTConfig)
+    voice: VoiceModeConfig = Field(default_factory=VoiceModeConfig)
 
 
 class CronConfig(FrozenModel):

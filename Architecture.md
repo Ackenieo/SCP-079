@@ -199,11 +199,31 @@
 - `src/son/browser/cdp.py`：Chromium / Camofox CDP 会话管理器（页面发现与动作分发）
 - `src/son/browser/tool.py`：注册 `browser_action` 工具（恒为 `untrusted_output=True`）
 
-### `src/son/speech/` — TTS / STT 语音交互
-- `src/son/speech/__init__.py`：语音子包导出
-- `src/son/speech/base.py`：抽象语音合成（`TTSProvider`）与转写（`STTProvider`）契约
-- `src/son/speech/providers.py`：OpenAI 兼容语音接口与本地 CLI（Piper/Whisper）实现
-- `src/son/speech/tool.py`：注册 `tts_speak` 与 `stt_transcribe` 工具
+### `src/son/speech/` — TTS / STT 语音交互（含共享底座与 `synthesis/`、`transcription/`、`voice/` 三域）
+- `src/son/speech/__init__.py`：语音总包导出
+- `src/son/speech/base.py`：抽象语音合成（`TTSProvider`/`StreamingTTSProvider`）、转写（`STTProvider`/`StreamingSTTSession`）契约与异常/信封模型
+- `src/son/speech/container.py`：魔数音频容器嗅探与错标扩展名修复（OGG/WAV/MP3/AAC/M4A/FLAC/WebM/CAF）
+- `src/son/speech/command_runner.py`：跨平台命令模板引号上下文转义、环境白名单与超时进程树查杀执行器
+- `src/son/speech/transcript_guard.py`：Whisper 静音幻觉过滤、全句停止口令匹配与滑窗 TTS 回声自捕获守卫
+- `src/son/speech/providers.py`：TTS/STT 提供方构建工厂与向后兼容别名导出
+- `src/son/speech/tool.py`：注册 `tts_speak`、`stt_transcribe` 与 `speech_status` 工具（`data_synth` 模式禁用）
+- `src/son/speech/synthesis/__init__.py`：TTS 合成子包导出
+- `src/son/speech/synthesis/text_normalize.py`：Markdown 剥离、医学/物理单位符号口语化与标识符剪除（`prepare_spoken_text`）
+- `src/son/speech/synthesis/delivery.py`：长文本按句/词安全切分、PCM 封 WAV、`ffmpeg` 拼接转码与 IM 平台交付规格
+- `src/son/speech/synthesis/streaming.py`：流式增量断句（`<think>` 剥离）、int16 PCM 对齐、打断锁存与异步扬声器管线
+- `src/son/speech/synthesis/lifecycle.py`：本地 TTS 引擎引用计数预热与 keep-warm 定时器释放租约（`TTSLeaseManager`）
+- `src/son/speech/synthesis/openai_compat.py`：OpenAI 兼容 `/audio/speech` 客户端（回环绕过代理、长文本分片、format 自动降级）
+- `src/son/speech/synthesis/local.py`：本地 Piper（CLI/Python 缓存）与用户 Shell 模板 TTS 提供方（支持 `warm`/`release` 钩子）
+- `src/son/speech/transcription/__init__.py`：STT 转写子包导出
+- `src/son/speech/transcription/audio.py`：录音文件校验、`ffprobe` 时长探测、`ffmpeg` 重采样转码与 CAF 预处理
+- `src/son/speech/transcription/chunking.py`：供应商上传字节/时长上限检查与基于静音中点的长音频分段拼接
+- `src/son/speech/transcription/openai_compat.py`：OpenAI 兼容 `/audio/transcriptions` 客户端（MIME 嗅探、自动切片与回环直连）
+- `src/son/speech/transcription/local.py`：本地 Whisper（`faster-whisper` CUDA→CPU 自动降级与闲置卸载 / CLI）及 Shell 命令 STT
+- `src/son/speech/transcription/streaming.py`：有状态 s16le PCM 重采样（`PCMResampler`）与工作线程级 OpenAI Realtime 流式转写会话
+- `src/son/speech/transcription/transcriber.py`：统一 STT 编排入口（前置钩子、提供方调度与幻觉过滤 `SpeechTranscriber`）
+- `src/son/speech/voice/__init__.py`：语音交互子包导出
+- `src/son/speech/voice/vad.py`：纯 Python int16 RMS 能量计算与带 pre-roll/静音悬停的状态机 VAD（`VoiceActivityDetector`）
+- `src/son/speech/voice/session.py`：伴侣模式语音对话循环（`VoiceChatSession`：串联 VAD、幻觉/回声/停止守卫、`AgentCore` 与 TTS）
 
 ### `src/son/cron/` — 定时任务与用药提醒
 - `src/son/cron/__init__.py`：Cron 子包导出
@@ -258,3 +278,4 @@
 - `tests/test_lightrag_mcp.py`：验证回环代理绕过（`trust_env_for_url`）与 `lightrag-mcp` 桥接服务端工具契约及 ATK-04 扫描
 - `tests/test_memory_architecture.py`：验证 `SoftMemoryStore`（`§`/锁/漂移/宽容匹配）、临床账本防篡改、`MemoryManager` 生命周期/熔断/脱敏、`LightRAGMemoryProvider` 与压缩前 fail-closed 检查点
 - `tests/test_review_fixes.py`：验证 `StateStore` 多线程并发与哈希链、`tools.include` 交集约束、单轮 taint 重置、流式 usage/错误分类、复读重试、`require_approval=False`、`HookBus` 异常隔离与 `delegate_task` 默认暴露
+- `tests/test_speech_architecture.py`：验证语音全链路契约（容器嗅探、命令模板安全执行、幻觉/回声/停止守卫、口语规范化、流式分句、租约、`faster-whisper` 降级、实时重采样、VAD 与 `VoiceChatSession`）

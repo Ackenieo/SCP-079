@@ -12,7 +12,7 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     "connectors": ("manage_connections", "manage_catalog"),
     "deferral": ("tool_search", "tool_describe"),
     "delegation": ("delegate_task",),
-    "companion": ("browser_action", "tts_speak", "stt_transcribe", "cron_manage"),
+    "companion": ("browser_action", "tts_speak", "stt_transcribe", "speech_status", "cron_manage"),
     "mcp": ("mcp_status",),
     # High-level bundle names
     "medical_loop": ("read_file", "search_files", "skills_list", "skill_view", "tool_search", "tool_describe"),

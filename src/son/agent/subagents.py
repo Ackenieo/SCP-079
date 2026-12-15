@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from son.agent.redaction import redact_text
-from son.config import RuntimeMode, SonConfig
-from son.paths import ephemeral_case_home
+from son.config import SonConfig
 
 
 @dataclass(frozen=True)
@@ -80,11 +79,10 @@ class SubagentManager:
             self.ledger.append(res)
             return res
 
-        mode: RuntimeMode = self.parent_config.runtime.mode
         child_cfg = self.parent_config.model_copy(
             update={
                 "runtime": self.parent_config.runtime.model_copy(
-                    update={"mode": mode, "max_iterations": spec.max_iterations}
+                    update={"max_iterations": spec.max_iterations}
                 ),
                 "tools": (
                     self.parent_config.tools.model_copy(update={"enabled_toolsets": spec.toolsets})
@@ -137,11 +135,7 @@ class SubagentManager:
             finally:
                 child.close()
 
-        if mode == "data_synth":
-            with ephemeral_case_home("subagent", sid, cleanup=True):
-                result = _execute_child()
-        else:
-            result = _execute_child()
+        result = _execute_child()
 
         self.ledger.append(result)
         return result

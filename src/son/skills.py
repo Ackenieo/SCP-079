@@ -1,4 +1,4 @@
-"""Skill persistence and self-evolution loop (disabled in data_synth mode)."""
+"""Skill persistence and self-evolution loop."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from son.approval import scan_instruction_injection
-from son.config import RuntimeMode, SkillsConfig
+from son.config import SkillsConfig
 from son.paths import skills_dir
 
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -75,22 +75,20 @@ def _render_skill(skill: Skill) -> str:
 
 
 class SkillStore:
-    """Manages Markdown+YAML skills with strict data_synth write isolation."""
+    """Manages Markdown+YAML skills with injection defense and optional read-only lock."""
 
     def __init__(
         self,
         base_dir: str | Path | None = None,
         *,
-        mode: RuntimeMode = "companion",
         config: SkillsConfig | None = None,
     ) -> None:
         self.base_dir = Path(base_dir) if base_dir is not None else skills_dir()
-        self.mode = mode
         self.config = config or SkillsConfig()
 
     @property
     def can_mutate(self) -> bool:
-        return self.mode == "companion" and self.config.allow_self_evolution
+        return self.config.allow_self_evolution
 
     def list_skills(self) -> list[Skill]:
         if not self.base_dir.exists():
@@ -130,7 +128,7 @@ class SkillStore:
             return {
                 "success": False,
                 "blocked": True,
-                "error": f"Skill self-evolution is disabled in {self.mode} mode.",
+                "error": "Skill self-evolution is disabled.",
             }
         if not _NAME_RE.match(name):
             return {"success": False, "error": f"Invalid skill name: {name!r}"}
@@ -160,7 +158,7 @@ class SkillStore:
             return {
                 "success": False,
                 "blocked": True,
-                "error": f"Skill archiving is disabled in {self.mode} mode.",
+                "error": "Skill archiving is disabled.",
             }
         if not _NAME_RE.match(name):
             return {"success": False, "error": f"Invalid skill name: {name!r}"}
@@ -178,14 +176,14 @@ class SkillStore:
 
 @dataclass
 class SkillCurator:
-    """Periodic background skill hygiene (no-op in data_synth mode)."""
+    """Periodic background skill hygiene."""
 
     store: SkillStore
     max_skills: int = 50
 
     def maybe_curate(self) -> dict[str, Any]:
-        if self.store.mode != "companion" or not self.store.config.curator_enabled:
-            return {"ran": False, "reason": f"disabled_in_{self.store.mode}"}
+        if not self.store.config.curator_enabled:
+            return {"ran": False, "reason": "disabled"}
         skills = [s for s in self.store.list_skills() if not s.read_only]
         if len(skills) <= self.max_skills:
             return {"ran": True, "archived": []}

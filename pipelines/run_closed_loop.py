@@ -97,6 +97,9 @@ def _looks_like_final_convergence(text: str) -> bool:
     return has_marker and has_citation
 
 
+_SYNTH_TOOLSETS = ("medical_loop",)
+
+
 class ClosedLoopRunner:
     """Runs Teacher AgentCore + PatientSimulator inside isolated ephemeral case homes."""
 
@@ -111,7 +114,23 @@ class ClosedLoopRunner:
         ephemeral_root: str | Path | None = None,
     ) -> None:
         base_cfg = config or SonConfig()
-        self.config = base_cfg.with_mode("data_synth")
+        # Ephemeral synthesis runs disable memory/companion toolsets, external memory hooks, and skill writes at the runner boundary.
+        self.config = base_cfg.model_copy(
+            update={
+                "tools": base_cfg.tools.model_copy(update={"enabled_toolsets": _SYNTH_TOOLSETS}),
+                "memory": base_cfg.memory.model_copy(
+                    update={
+                        "provider": "core",
+                        "prefetch_enabled": False,
+                        "sync_enabled": False,
+                        "pre_compress_checkpoint": False,
+                    }
+                ),
+                "skills": base_cfg.skills.model_copy(
+                    update={"allow_self_evolution": False, "curator_enabled": False}
+                ),
+            }
+        )
         self.llm_client_factory = llm_client_factory
         self.mcp_clients_factory = mcp_clients_factory
         self.max_patient_turns = max_patient_turns
@@ -308,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-cost-usd", type=float, default=None)
     args = parser.parse_args(argv)
 
-    cfg = load_config(args.config, mode_override="data_synth")
+    cfg = load_config(args.config)
     cases = load_cases_jsonl(args.cases, shard_index=args.shard, num_shards=args.num_shards)
     runner = ClosedLoopRunner(cfg, max_patient_turns=args.max_turns)
     summary = runner.run_batch(

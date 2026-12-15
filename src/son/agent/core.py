@@ -37,7 +37,7 @@ from son.agent.turn_phases import (
 from son.agent.verify import VerificationCheck, VerificationRunner, VerificationStopGate
 from son.approval import WriteApprovalQueue
 from son.backends import ExecutionBackend, create_backend
-from son.config import RuntimeMode, SonConfig
+from son.config import SonConfig
 from son.hooks import HookBus
 from son.llm import LLMResponse, OpenAICompatClient
 from son.memory import DualZoneMemory, MemoryManager, MemoryProvider
@@ -63,12 +63,6 @@ DEFAULT_COMPANION_PROMPT = (
     "reasoning assistant. Always distinguish verified owner clinical facts from general "
     "guidance, ask clarifying questions when key context is missing, and never fabricate "
     "medical diagnoses or unverified clinical records."
-)
-
-DEFAULT_SYNTH_PROMPT = (
-    "You are a clinical reasoning assistant operating in isolated data-synthesis mode. "
-    "Follow structured medical inquiry, retrieve authoritative evidence before concluding, "
-    "verify red flags with targeted follow-up questions, and cite chunk_ids accurately."
 )
 
 
@@ -108,7 +102,6 @@ class AgentCore:
         external_memory_provider: MemoryProvider | None = None,
     ) -> None:
         self.config = config or SonConfig()
-        self.mode: RuntimeMode = self.config.runtime.mode
         self.depth = depth
         self.max_depth = max_depth
         self.platform = platform
@@ -131,17 +124,15 @@ class AgentCore:
         self.state = state_store or StateStore()
         self.approval_queue = WriteApprovalQueue()
         self.memory = DualZoneMemory(
-            mode=self.mode,
             config=self.config.memory,
             approval_queue=self.approval_queue,
         )
         self.memory_manager = memory_manager or MemoryManager.from_config(
-            mode=self.mode,
             dual_zone=self.memory,
             config=self.config.memory,
             external_provider=external_memory_provider,
         )
-        self.skills = SkillStore(mode=self.mode, config=self.config.skills)
+        self.skills = SkillStore(config=self.config.skills)
         self.curator = SkillCurator(self.skills)
         self.backend = backend or create_backend(config=self.config.backends)
         self.hook_bus = hook_bus or HookBus(enabled=self.config.security_hooks.enabled)
@@ -210,7 +201,6 @@ class AgentCore:
 
         self.session_id = self.state.create_session(
             session_id=session_id or uuid.uuid4().hex,
-            mode=self.mode,
             profile=self.config.runtime.profile,
             model=self.config.llm.model,
         )
@@ -218,18 +208,13 @@ class AgentCore:
         self.context_tainted = False
         self.session_title = ""
 
-        base_prompt = (
-            system_prompt
-            if system_prompt is not None
-            else (DEFAULT_SYNTH_PROMPT if self.mode == "data_synth" else DEFAULT_COMPANION_PROMPT)
-        )
+        base_prompt = system_prompt if system_prompt is not None else DEFAULT_COMPANION_PROMPT
         self._frozen_system_prompt = self.prompt_assembler.assemble(
             base_prompt,
             workspace_dir=self.workspace_dir,
             skills=self.skills,
             memory=self.memory,
             memory_manager=self.memory_manager,
-            mode=self.mode,
             platform=self.platform,
         )
         self.messages: list[dict[str, Any]] = []
@@ -257,7 +242,7 @@ class AgentCore:
             ToolSpec(
                 name="delegate_task",
                 toolset="delegation",
-                description="Spawn a bounded child AgentCore worker inheriting current runtime mode.",
+                description="Spawn a bounded child AgentCore worker.",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -303,7 +288,6 @@ class AgentCore:
 
     def _tool_context(self) -> dict[str, Any]:
         return {
-            "mode": self.mode,
             "memory": self.memory,
             "skills": self.skills,
             "state": self.state,
@@ -323,7 +307,7 @@ class AgentCore:
         }
 
     def _active_schemas(self) -> list[dict[str, Any]]:
-        effective_toolsets = resolve_toolsets(self.mode, self.config.tools.enabled_toolsets)
+        effective_toolsets = resolve_toolsets(self.config.tools.enabled_toolsets)
         return self.registry.get_schemas(
             toolsets=effective_toolsets,
             include=self.config.tools.include,
@@ -359,6 +343,8 @@ class AgentCore:
         """Execute a full multi-phase turn until final answer, block, or budget cap."""
         self.interrupt.clear()
         self.budget.reset()
+        # Taint is per-turn: untrusted tool output in this turn blocks clinical writes, the next owner turn starts clean.
+        self.context_tainted = False
         self.guardrail.reset_for_turn()
         self.empty_guard.reset()
         self.verification_gate.reset_for_turn()
@@ -376,6 +362,7 @@ class AgentCore:
             self._mark_tainted()
         final_text = ""
         truncation_continuations = 0
+        repetition_retried = False
 
         while True:
             if self.interrupt.is_interrupted:
@@ -426,7 +413,6 @@ class AgentCore:
             runtime_state.iterations += 1
             hook_ctx = {
                 "session_id": self.session_id,
-                "mode": self.mode,
                 "iteration": runtime_state.iterations,
             }
             active_model = runtime_state.active_model or self.config.llm.model
@@ -528,6 +514,13 @@ class AgentCore:
             if signal == "abort_empty":
                 final_text = "[Aborted after repeated empty model responses]"
                 break
+            if signal == "repetitive" and not repetition_retried and not is_grace:
+                # Drop the degenerate answer instead of persisting it, then ask once for a clean rewrite.
+                repetition_retried = True
+                self._append_user_message(
+                    "Your previous response degenerated into repeated text. Answer again concisely without repeating yourself."
+                )
+                continue
 
             transformed = self.hook_bus.run_transform_llm_output(clean_text, hook_ctx)
             assistant_final: dict[str, Any] = {"role": "assistant", "content": transformed}

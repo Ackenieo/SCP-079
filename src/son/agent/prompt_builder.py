@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from son.config import RuntimeMode
 from son.memory import DualZoneMemory
 from son.skills import Skill, SkillStore
 
@@ -70,25 +69,23 @@ class PromptAssembler:
         skills: SkillStore | None = None,
         memory: DualZoneMemory | None = None,
         memory_manager: Any | None = None,
-        mode: RuntimeMode = "companion",
         platform: str = "cli",
     ) -> str:
         sections: list[str] = [base_prompt.strip()]
         ws_ctx = load_workspace_context_files(workspace_dir)
         if ws_ctx:
             sections.append(ws_ctx)
-        if platform and mode == "companion":
+        if platform:
             sections.append(f"[Runtime Surface: {platform}]")
         if skills is not None:
             idx = skills.index_block()
             if idx:
                 sections.append(idx)
-        if mode == "companion":
-            snap = ""
-            if memory_manager is not None:
-                snap = str(memory_manager.system_prompt_block() or "")
-            elif memory is not None:
-                snap = memory.frozen_snapshot()
+        snap = ""
+        if memory_manager is not None:
+            snap = str(memory_manager.system_prompt_block() or "")
+        elif memory is not None:
+            snap = memory.frozen_snapshot()
             if snap:
                 sections.append(snap)
         return "\n\n".join(s for s in sections if s)

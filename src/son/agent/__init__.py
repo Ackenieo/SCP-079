@@ -17,7 +17,7 @@ from son.agent.context_engine import (
     prune_old_tool_results,
     repair_transcript,
 )
-from son.agent.core import AgentCore, DEFAULT_COMPANION_PROMPT, DEFAULT_SYNTH_PROMPT
+from son.agent.core import AgentCore, DEFAULT_COMPANION_PROMPT
 from son.agent.credentials import (
     CredentialEntry,
     CredentialPool,
@@ -69,7 +69,6 @@ __all__ = [
     "AgentCore",
     "TurnResult",
     "DEFAULT_COMPANION_PROMPT",
-    "DEFAULT_SYNTH_PROMPT",
     "IterationBudget",
     "Deadline",
     "InterruptController",

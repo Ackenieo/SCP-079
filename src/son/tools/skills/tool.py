@@ -93,6 +93,5 @@ def register_skill_tools(registry: ToolRegistry) -> None:
                 "required": ["action", "name"],
             },
             handler=_handle_manage,
-            check_fn=lambda ctx: ctx.get("mode", "companion") == "companion",
         )
     )

@@ -80,9 +80,6 @@ def register_connector_tools(
     client: ConnectorGatewayClient | None = None,
     catalog_registry: CatalogRegistry | None = None,
 ) -> None:
-    def _is_companion(ctx: dict[str, Any]) -> bool:
-        return ctx.get("mode", "companion") == "companion"
-
     def _handle_connections(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         return manage_connections(
             args,
@@ -108,7 +105,6 @@ def register_connector_tools(
             ),
             parameters=MANAGE_CONNECTIONS_SCHEMA,
             handler=_handle_connections,
-            check_fn=_is_companion,
         )
     )
     registry.register(
@@ -118,6 +114,5 @@ def register_connector_tools(
             description="Search, inspect, install, or enable catalog plugins and skills.",
             parameters=MANAGE_CATALOG_SCHEMA,
             handler=_handle_catalog,
-            check_fn=_is_companion,
         )
     )

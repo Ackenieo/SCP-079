@@ -22,8 +22,6 @@ class VoiceTurnRouter:
     """Orchestrates speech-to-text -> AgentCore turn -> text-to-speech."""
 
     def __init__(self, agent: Any, stt: STTProvider, tts: TTSProvider) -> None:
-        if getattr(agent, "mode", "companion") != "companion":
-            raise RuntimeError("VoiceTurnRouter is only available in companion mode")
         self.agent = agent
         self.stt = stt
         self.tts = tts

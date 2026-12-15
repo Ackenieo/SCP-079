@@ -18,10 +18,7 @@ class GatewayRouter:
         *,
         hook_bus: HookBus | None = None,
         adapters: dict[str, GatewayAdapter] | None = None,
-        mode: str = "companion",
     ) -> None:
-        if mode != "companion":
-            raise RuntimeError(f"GatewayRouter is disabled in {mode} mode")
         self.agent_factory = agent_factory
         self.hook_bus = hook_bus or HookBus()
         self.adapters: dict[str, GatewayAdapter] = adapters or {}
@@ -45,7 +42,7 @@ class GatewayRouter:
             return "Turn interrupt requested."
         if cmd == "/status":
             pending = len(agent.approval_queue.list_pending())
-            return f"session={agent.session_id} mode={agent.mode} pending_approvals={pending}"
+            return f"session={agent.session_id} pending_approvals={pending}"
         if cmd == "/approve" and len(parts) >= 2:
             res = agent.memory.approve_clinical(parts[1], confirmed_by=f"{msg.platform}:{msg.user_id}")
             return f"Approved {parts[1]}: {res.get('category', 'ok')}"

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from son.config import MemoryConfig, RuntimeMode
+from son.config import MemoryConfig
 from son.memory.dual_zone import DualZoneMemory
 from son.memory.lightrag_provider import LightRAGMemoryProvider
 from son.memory.provider import (
@@ -126,7 +126,6 @@ class MemoryManager:
     """Fans agent memory lifecycle hooks across built-in DualZoneMemory and <=1 external provider.
 
     Enforces:
-    - ``data_synth`` hard isolation (zero external providers, zero prefetch/sync/checkpoints)
     - Single external provider cap (prevents schema bloat & backend conflicts)
     - Profile ownership binding (refuses cross-profile reuse on multiplexed processes)
     - Egress secret redaction before sending text to external providers
@@ -136,14 +135,12 @@ class MemoryManager:
     def __init__(
         self,
         *,
-        mode: RuntimeMode,
         dual_zone: DualZoneMemory,
         config: MemoryConfig | None = None,
         external_provider: MemoryProvider | None = None,
         son_home: Path | None = None,
         gate: StuckCallGate | None = None,
     ) -> None:
-        self.mode = mode
         self.dual_zone = dual_zone
         self.config = config or dual_zone.config
         self.builtin = BuiltinDualZoneProvider(dual_zone)
@@ -164,7 +161,6 @@ class MemoryManager:
     def from_config(
         cls,
         *,
-        mode: RuntimeMode,
         dual_zone: DualZoneMemory,
         config: MemoryConfig | None = None,
         external_provider: MemoryProvider | None = None,
@@ -172,7 +168,7 @@ class MemoryManager:
     ) -> MemoryManager:
         cfg = config or dual_zone.config
         chosen_external = external_provider
-        if chosen_external is None and mode == "companion" and not is_core_memory_provider(cfg.provider):
+        if chosen_external is None and not is_core_memory_provider(cfg.provider):
             prov_name = cfg.provider.strip().lower()
             if prov_name == "lightrag":
                 api_key = os.environ.get(cfg.provider_api_key_env, "") if cfg.provider_api_key_env else ""
@@ -182,7 +178,6 @@ class MemoryManager:
                     timeout=max(cfg.prefetch_timeout_seconds, 5.0),
                 )
         return cls(
-            mode=mode,
             dual_zone=dual_zone,
             config=cfg,
             external_provider=chosen_external,
@@ -190,17 +185,11 @@ class MemoryManager:
         )
 
     @property
-    def enabled(self) -> bool:
-        return self.mode == "companion"
-
-    @property
     def external_provider(self) -> MemoryProvider | None:
         return self._external
 
     def register_external_provider(self, provider: MemoryProvider) -> None:
-        """Attach at most one external provider (forbidden in data_synth mode)."""
-        if self.mode != "companion":
-            raise RuntimeError("External memory providers are disabled in data_synth mode")
+        """Attach at most one external provider."""
         if self._external is not None:
             raise ValueError(
                 f"External memory provider {self._external.name!r} already registered; "
@@ -219,15 +208,13 @@ class MemoryManager:
     def initialize(self, session_id: str) -> None:
         self._assert_owner_home()
         self._session_id = session_id
-        self.builtin.initialize(session_id, son_home=self._owner_home, mode=self.mode)
-        if self.enabled and self._external is not None:
-            self._external.initialize(session_id, son_home=self._owner_home, mode=self.mode)
+        self.builtin.initialize(session_id, son_home=self._owner_home)
+        if self._external is not None:
+            self._external.initialize(session_id, son_home=self._owner_home)
         self._initialized = True
 
     def system_prompt_block(self) -> str:
-        """Assemble session-start frozen memory block (always empty in data_synth mode)."""
-        if not self.enabled:
-            return ""
+        """Assemble session-start frozen memory block."""
         parts: list[str] = []
         builtin_block = self.builtin.system_prompt_block().strip()
         if builtin_block:
@@ -249,9 +236,9 @@ class MemoryManager:
         session_id: str = "",
         timeout_seconds: float | None = None,
     ) -> PrefetchOutcome:
-        """Per-turn dynamic recall across external provider (skips trivial prompts & data_synth)."""
+        """Per-turn dynamic recall across external provider (skips trivial prompts)."""
         self._last_recall = []
-        if not self.enabled or not self.config.prefetch_enabled or self._external is None:
+        if not self.config.prefetch_enabled or self._external is None:
             return PrefetchOutcome(context_block="", from_external=False)
         if is_trivial_prompt(user_message):
             return PrefetchOutcome(context_block="", from_external=False)
@@ -312,8 +299,8 @@ class MemoryManager:
         session_id: str = "",
         wait: bool = False,
     ) -> bool:
-        """Asynchronously sync redacted turn exchange to external provider (companion mode only)."""
-        if not self.enabled or not self.config.sync_enabled or self._external is None:
+        """Asynchronously sync redacted turn exchange to external provider."""
+        if not self.config.sync_enabled or self._external is None:
             return False
         self._assert_owner_home()
         token = self._gate.try_acquire()
@@ -349,7 +336,7 @@ class MemoryManager:
         require_checkpoint: bool | None = None,
     ) -> dict[str, Any]:
         """Run pre-compression checkpoint across active providers (v2 fail-closed capable)."""
-        if not self.enabled or not self.config.pre_compress_checkpoint:
+        if not self.config.pre_compress_checkpoint:
             return {"ok": True, "skipped": True, "providers": {}}
 
         self._assert_owner_home()
@@ -398,8 +385,6 @@ class MemoryManager:
         if self._external is not None:
             providers[self._external.name] = self._external.health()
         return {
-            "mode": self.mode,
-            "enabled": self.enabled,
             "owner_home": str(self._owner_home),
             "gate": self._gate.snapshot(),
             "last_recall": self.describe_recall(),

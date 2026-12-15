@@ -65,13 +65,9 @@ def test_gateway_guard_inline_bypass_and_adapters(tmp_path: Path) -> None:
     assert WeChatAdapter().parse_webhook({"FromUserName": "wx1", "Content": "hi"}).text == "hi"
     assert FeishuAdapter().parse_webhook({"event": {"message": {"chat_id": "oc1", "content": "hi"}, "sender": {"sender_id": {"open_id": "ou1"}}}}).text == "hi"
 
-    # GatewayRouter refuses data_synth mode
-    with pytest.raises(RuntimeError):
-        GatewayRouter(lambda _: None, mode="data_synth")  # type: ignore[arg-type]
-
     # End-to-end /approve bypasses active turn inside GatewayRouter
     with scoped_home(tmp_path / "gw_home"):
-        cfg = load_config().with_mode("companion")
+        cfg = load_config()
         llm = OpenAICompatClient(
             LLMConfig(max_retries=0),
             transport=httpx.MockTransport(
@@ -82,7 +78,6 @@ def test_gateway_guard_inline_bypass_and_adapters(tmp_path: Path) -> None:
         router = GatewayRouter(
             lambda key: AgentCore(cfg, llm_client=llm, session_id=key.replace(":", "_")),
             adapters={"telegram": adapter},
-            mode="companion",
         )
         try:
             agent = router._get_agent("telegram:c1")
@@ -142,8 +137,3 @@ def test_cron_schedule_and_mode_gating(tmp_path: Path) -> None:
         assert fired == ["Morning BP"]
         # Same minute slot will not double-fire
         assert scheduler.due_jobs(dt) == []
-
-        reg = ToolRegistry()
-        register_builtin_tools(reg)
-        blocked = reg.dispatch("cron_manage", {"action": "list"}, context={"mode": "data_synth"})
-        assert blocked.blocked is True

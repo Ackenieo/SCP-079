@@ -204,7 +204,7 @@ def test_skills_ast_guard_and_workflow_tools(tmp_path: Path) -> None:
     assert lint_skill("bad name!", "hi", "```python\nx=1") != []
 
     with scoped_home(tmp_path / "sk_home"):
-        hub = LocalSkillHub(SkillStore(mode="companion"))
+        hub = LocalSkillHub(SkillStore())
         blocked = hub.install("bad-skill", "Unsafe test skill", unsafe_md)
         assert blocked["success"] is False and blocked["blocked"] is True
 

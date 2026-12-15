@@ -81,7 +81,7 @@ def test_prompt_builder_subdir_hints_and_cache_divergence(tmp_path: Path) -> Non
     outside.write_text("secret", encoding="utf-8")
 
     assembler = PromptAssembler()
-    frozen = assembler.assemble("Base system", workspace_dir=ws, mode="companion")
+    frozen = assembler.assemble("Base system", workspace_dir=ws)
     assert "Workspace rule" in frozen
 
     collector = SubdirectoryHintCollector()

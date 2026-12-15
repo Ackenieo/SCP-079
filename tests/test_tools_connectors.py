@@ -89,7 +89,7 @@ def test_target_normalization_action_validation_and_lazy_facade() -> None:
     assert "manage_connections" in connectors_pkg.__all__
 
 
-def test_managed_actions_dispatch_data_policy_catalog_and_data_synth_block(tmp_path: Path) -> None:
+def test_managed_actions_dispatch_data_policy_catalog_and_toolset_isolation(tmp_path: Path) -> None:
     client = ConnectorGatewayClient(
         accounts={
             "gmail": ConnectorAccount(
@@ -173,13 +173,10 @@ def test_managed_actions_dispatch_data_policy_catalog_and_data_synth_block(tmp_p
     assert inst["targets"][0]["state"] == "connected"
     assert cat_reg.get("clinical-fhir").installed is True  # type: ignore[union-attr]
 
-    # 6. Strict data_synth isolation: connector tools never exposed
+    # 6. Restricted medical_loop toolset never exposes connector tools
     reg = ToolRegistry()
     register_builtin_tools(reg)
-    synth_schemas = reg.get_schemas(
-        toolsets=resolve_toolsets("data_synth", ("medical_loop", "companion", "connectors")),
-        context={"mode": "data_synth"},
-    )
+    synth_schemas = reg.get_schemas(toolsets=resolve_toolsets(("medical_loop",)))
     synth_names = {s["function"]["name"] for s in synth_schemas}
     assert "manage_connections" not in synth_names
     assert "manage_catalog" not in synth_names

@@ -30,6 +30,7 @@ mcp = [
 
 [project.scripts]
 son = "son.cli:main"
+doctor = "son.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

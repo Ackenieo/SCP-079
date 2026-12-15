@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from son.agent.auxiliary import AuxiliaryClient, generate_session_title
 from son.agent.budget import Deadline, EmergencyStop, InterruptController, IterationBudget
@@ -40,7 +41,7 @@ from son.backends import ExecutionBackend, create_backend
 from son.config import SonConfig
 from son.hooks import HookBus
 from son.llm import LLMResponse, OpenAICompatClient
-from son.memory import DualZoneMemory, MemoryManager, MemoryProvider
+from son.memory import DualZoneMemory, MemoryManager, MemoryProvider, is_trivial_prompt
 from son.skills import SkillCurator, SkillStore
 from son.state import StateStore
 from son.tools import (
@@ -59,10 +60,31 @@ from son.tools.terminal import ProcessRegistry
 from son.tools.workflow import TodoStore
 
 DEFAULT_COMPANION_PROMPT = (
-    "You are SCP-079 (son), a careful, transparent personal medical companion and "
-    "reasoning assistant. Always distinguish verified owner clinical facts from general "
-    "guidance, ask clarifying questions when key context is missing, and never fabricate "
-    "medical diagnoses or unverified clinical records."
+    "You are Doctor (SCP-079), a single-user, locally deployed personal medical companion "
+    "and reasoning assistant serving one owner exclusively. Match the length of your reply to "
+    "the weight of the ask — no filler, no restating the user's request, and no narrating tool "
+    "calls you haven't run. All memory and [Verified Clinical Facts] belong directly to this sole "
+    "owner: NEVER ask for a name, user ID, or identity verification to look up records. If "
+    "[Verified Clinical Facts] is absent or empty, simply state that no clinical records are "
+    "saved yet. Always distinguish verified owner clinical facts from general guidance, ask "
+    "clarifying questions when key context is missing, and never fabricate diagnoses or records.\n\n"
+    "Tool-use enforcement: You MUST execute tools to take action — never describe what you would "
+    "do or claim you recorded, saved, or synced anything unless the corresponding memory tool "
+    "was actually called and returned success=true in the same turn.\n\n"
+    "Memory & recall: Save durable owner identity/preferences via `memory_manage` as short "
+    "declarative facts (e.g. 'Owner name: Richard'). Whenever the owner states any personal "
+    "health fact — even briefly (e.g. '我有甲亢', '对青霉素过敏', '在吃二甲双胍') — immediately call "
+    "`clinical_facts_propose` BEFORE replying. Do NOT re-save facts already present in "
+    "[Verified Clinical Facts] or [User Preferences]. When asked about past conversations not "
+    "in the current context, call `session_search` before saying you have no record."
+)
+
+_UNBACKED_MEMORY_CLAIM_RE = re.compile(
+    r"(?:已为您|已经为您|已帮您|已经帮您|我已|我已经)(?:记录|保存|写入|存入|更新|同步)"
+    r"|已在\s*\[?(?:Verified Clinical Facts|User Preferences|CLINICAL_FACTS|USER\.md|MEMORY\.md)\]?\s*(?:中|里)?(?:同步|更新|记录|保存)"
+    r"|(?:已将|已经将).{0,24}(?:记录|保存|写入|存入|同步)"
+    r"|(?:I(?:'ve| have))\s+(?:recorded|saved|stored|logged|updated)\b",
+    re.IGNORECASE,
 )
 
 
@@ -100,6 +122,7 @@ class AgentCore:
         reasoning_effort: str | None = None,
         memory_manager: MemoryManager | None = None,
         external_memory_provider: MemoryProvider | None = None,
+        confirm_outside_write: Callable[[Path], bool] | None = None,
     ) -> None:
         self.config = config or SonConfig()
         self.depth = depth
@@ -149,7 +172,10 @@ class AgentCore:
         self.guardrail = tool_guardrails or ToolLoopGuardrail(loop_caps=loop_caps)
         self.repetition_guard = RepetitionGuard()
         self.empty_guard = EmptyResponseGuard()
-        self.file_safety = FileSafetyGuard(self.workspace_dir)
+        self.file_safety = FileSafetyGuard(
+            self.workspace_dir,
+            confirm_outside_write=confirm_outside_write,
+        )
         self.checkpoints = checkpoint_manager or CheckpointManager()
         self.read_tracker = ReadTracker()
         self.process_registry = ProcessRegistry()
@@ -360,9 +386,24 @@ class AgentCore:
         recalled_memory = prefetch_outcome.context_block or None
         if prefetch_outcome.from_external:
             self._mark_tainted()
+        if not recalled_memory and not is_trivial_prompt(user_message):
+            # Built-in cross-session recall over the owner's own local messages (never marks context tainted).
+            past_hits = self.state.search_messages(
+                user_message,
+                limit=4,
+                exclude_session_id=self.session_id,
+                role="user",
+            )
+            if past_hits:
+                lines = [
+                    f"- [{str(h.get('created_at') or '')[:10]}] {str(h.get('content') or '')[:300]}"
+                    for h in past_hits
+                ]
+                recalled_memory = "[Recalled Past Session Notes (Owner)]\n" + "\n".join(lines)
         final_text = ""
         truncation_continuations = 0
         repetition_retried = False
+        claim_retried = False
 
         while True:
             if self.interrupt.is_interrupted:
@@ -520,6 +561,31 @@ class AgentCore:
                 self._append_user_message(
                     "Your previous response degenerated into repeated text. Answer again concisely without repeating yourself."
                 )
+                continue
+
+            if (
+                runtime_state.tool_calls_count == 0
+                and not claim_retried
+                and not is_grace
+                and any(
+                    t.get("function", {}).get("name") in ("clinical_facts_propose", "memory_manage")
+                    for t in schemas
+                )
+                and _UNBACKED_MEMORY_CLAIM_RE.search(clean_text)
+            ):
+                # In-memory 1-shot nudge only: keep StateStore clean while forcing real tool execution.
+                claim_retried = True
+                nudge = (
+                    "You claimed you recorded or saved information, but you made 0 tool calls "
+                    "this turn so nothing was actually saved. Call clinical_facts_propose "
+                    "(for conditions, allergies, medications, history) or memory_manage "
+                    "(for name/preferences) right now, or reply honestly without claiming it was saved."
+                )
+                if self.messages and self.messages[-1].get("role") == "user":
+                    prev = str(self.messages[-1].get("content") or "")
+                    self.messages[-1] = {"role": "user", "content": f"{prev}\n\n{nudge}"}
+                else:
+                    self.messages.append({"role": "user", "content": nudge})
                 continue
 
             transformed = self.hook_bus.run_transform_llm_output(clean_text, hook_ctx)

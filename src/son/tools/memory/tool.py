@@ -16,13 +16,24 @@ def register_memory_tools(registry: ToolRegistry) -> None:
         mem = ctx.get("memory")
         if mem is None:
             return {"success": False, "error": "Memory store unavailable"}
+        target = args.get("target", "memory")
+        sid = str(ctx.get("session_id", ""))
+        tainted = bool(ctx.get("tainted", False))
+        operations = args.get("operations")
+        if isinstance(operations, list) and operations:
+            return mem.apply_soft_operations(
+                target=target,
+                operations=operations,
+                source_session_id=sid,
+                tainted=tainted,
+            )
         return mem.write_soft(
             action=args["action"],
-            target=args.get("target", "memory"),
+            target=target,
             content=args.get("content", ""),
             old_text=args.get("old_text", ""),
-            source_session_id=str(ctx.get("session_id", "")),
-            tainted=bool(ctx.get("tainted", False)),
+            source_session_id=sid,
+            tainted=tainted,
         )
 
     def _handle_clinical_facts_propose(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
@@ -56,8 +67,19 @@ def register_memory_tools(registry: ToolRegistry) -> None:
                     "target": {"type": "string", "enum": ["memory", "user"]},
                     "content": {"type": "string"},
                     "old_text": {"type": "string"},
+                    "operations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "action": {"type": "string", "enum": ["add", "replace", "remove"]},
+                                "content": {"type": "string"},
+                                "old_text": {"type": "string"},
+                            },
+                            "required": ["action"],
+                        },
+                    },
                 },
-                "required": ["action"],
             },
             handler=_handle_memory_manage,
             check_fn=_is_companion_mode,

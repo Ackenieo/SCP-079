@@ -40,7 +40,7 @@ from son.backends import ExecutionBackend, create_backend
 from son.config import RuntimeMode, SonConfig
 from son.hooks import HookBus
 from son.llm import LLMResponse, OpenAICompatClient
-from son.memory import DualZoneMemory
+from son.memory import DualZoneMemory, MemoryManager, MemoryProvider
 from son.skills import SkillCurator, SkillStore
 from son.state import StateStore
 from son.tools import (
@@ -104,6 +104,8 @@ class AgentCore:
         checkpoint_manager: CheckpointManager | None = None,
         platform: str = "cli",
         reasoning_effort: str | None = None,
+        memory_manager: MemoryManager | None = None,
+        external_memory_provider: MemoryProvider | None = None,
     ) -> None:
         self.config = config or SonConfig()
         self.mode: RuntimeMode = self.config.runtime.mode
@@ -132,6 +134,12 @@ class AgentCore:
             mode=self.mode,
             config=self.config.memory,
             approval_queue=self.approval_queue,
+        )
+        self.memory_manager = memory_manager or MemoryManager.from_config(
+            mode=self.mode,
+            dual_zone=self.memory,
+            config=self.config.memory,
+            external_provider=external_memory_provider,
         )
         self.skills = SkillStore(mode=self.mode, config=self.config.skills)
         self.curator = SkillCurator(self.skills)
@@ -206,6 +214,7 @@ class AgentCore:
             profile=self.config.runtime.profile,
             model=self.config.llm.model,
         )
+        self.memory_manager.initialize(self.session_id)
         self.context_tainted = False
         self.session_title = ""
 
@@ -219,6 +228,7 @@ class AgentCore:
             workspace_dir=self.workspace_dir,
             skills=self.skills,
             memory=self.memory,
+            memory_manager=self.memory_manager,
             mode=self.mode,
             platform=self.platform,
         )
@@ -269,6 +279,7 @@ class AgentCore:
         self.close()
 
     def close(self) -> None:
+        self.memory_manager.shutdown()
         self.process_registry.shutdown_all()
         for client in self._mcp_clients:
             try:
@@ -327,6 +338,7 @@ class AgentCore:
             session_id=self.session_id,
             aux_client=self.auxiliary,
             keep_recent=keep_recent,
+            on_pre_compress=self.memory_manager.on_pre_compress,
         )
         if did_compact:
             self.messages = rebuilt
@@ -354,6 +366,14 @@ class AgentCore:
         runtime_state = TurnRuntimeState(stream_enabled=self.stream)
 
         self._append_user_message(user_message)
+        prefetch_outcome = self.memory_manager.prefetch(
+            user_message,
+            recent_messages=self.messages[:-1],
+            session_id=self.session_id,
+        )
+        recalled_memory = prefetch_outcome.context_block or None
+        if prefetch_outcome.from_external:
+            self._mark_tainted()
         final_text = ""
         truncation_continuations = 0
 
@@ -377,6 +397,7 @@ class AgentCore:
                 session_id=self.session_id,
                 aux_client=self.auxiliary,
                 telemetry=self.telemetry,
+                on_pre_compress=self.memory_manager.on_pre_compress,
             )
             self.messages = preflight_msgs
             if pre_compacted:
@@ -419,6 +440,7 @@ class AgentCore:
                 telemetry=self.telemetry,
                 session_id=self.session_id,
                 is_grace_call=is_grace,
+                recalled_memory=recalled_memory if runtime_state.iterations == 1 else None,
             )
             if req_msgs is None:
                 self.state.append_audit(
@@ -455,6 +477,7 @@ class AgentCore:
                 aux_client=self.auxiliary,
                 callbacks=self.stream_callbacks,
                 deadline=deadline,
+                on_pre_compress=self.memory_manager.on_pre_compress,
             )
             if call_compacted:
                 runtime_state.compacted = True
@@ -530,6 +553,11 @@ class AgentCore:
 
             final_text = transformed
             break
+
+        if final_text and not final_text.startswith("["):
+            self.memory_manager.sync_turn(
+                user_message, final_text, session_id=self.session_id
+            )
 
         if not self.session_title and final_text:
             self.session_title = generate_session_title(

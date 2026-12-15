@@ -69,6 +69,7 @@ class PromptAssembler:
         workspace_dir: str | Path | None = None,
         skills: SkillStore | None = None,
         memory: DualZoneMemory | None = None,
+        memory_manager: Any | None = None,
         mode: RuntimeMode = "companion",
         platform: str = "cli",
     ) -> str:
@@ -82,8 +83,12 @@ class PromptAssembler:
             idx = skills.index_block()
             if idx:
                 sections.append(idx)
-        if mode == "companion" and memory is not None:
-            snap = memory.frozen_snapshot()
+        if mode == "companion":
+            snap = ""
+            if memory_manager is not None:
+                snap = str(memory_manager.system_prompt_block() or "")
+            elif memory is not None:
+                snap = memory.frozen_snapshot()
             if snap:
                 sections.append(snap)
         return "\n\n".join(s for s in sections if s)

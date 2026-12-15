@@ -244,6 +244,7 @@ class ContextCompressor:
         session_id: str = "session",
         aux_client: Any = None,
         keep_recent: int | None = None,
+        on_pre_compress: Any = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         keep_n = keep_recent if keep_recent is not None else self.keep_recent_messages
         if len(messages) <= keep_n + 2:
@@ -271,6 +272,9 @@ class ContextCompressor:
 
         if not droppable:
             return working, False
+
+        if on_pre_compress is not None:
+            on_pre_compress(droppable, session_id=session_id)
 
         self._archive_transcript(working, session_id)
 

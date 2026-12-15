@@ -80,6 +80,7 @@ def run_preflight(
     session_id: str,
     aux_client: Any,
     telemetry: TelemetryEmitter,
+    on_pre_compress: Any = None,
 ) -> tuple[list[dict[str, Any]], str | None, bool, bool]:
     """Return (messages, halt_reason, compacted, is_grace_call)."""
     if estop.is_active():
@@ -98,7 +99,10 @@ def run_preflight(
     compacted = False
     if compressor.should_compact(working, tools, threshold_messages=threshold_messages):
         working, compacted = compressor.compress(
-            working, session_id=session_id, aux_client=aux_client
+            working,
+            session_id=session_id,
+            aux_client=aux_client,
+            on_pre_compress=on_pre_compress,
         )
         if compacted:
             telemetry.emit("compaction", session_id=session_id, count=compressor.compaction_count)
@@ -117,6 +121,7 @@ def assemble_request(
     telemetry: TelemetryEmitter,
     session_id: str,
     is_grace_call: bool = False,
+    recalled_memory: str | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     """Run pre_llm_call hook, observe prompt-cache prefix stability, and prepare request copy."""
     pre = hook_bus.run_pre_llm_call(messages, hook_ctx)
@@ -124,6 +129,14 @@ def assemble_request(
         return None, pre.message or "LLM request blocked by security hook."
 
     req_msgs = [dict(m) for m in messages]
+    if recalled_memory:
+        for idx in range(len(req_msgs) - 1, -1, -1):
+            if req_msgs[idx].get("role") == "user":
+                req_msgs[idx]["content"] = (
+                    f"{req_msgs[idx].get('content', '')}\n\n{recalled_memory}"
+                )
+                break
+
     if pre.action == "modify" and pre.payload:
         for idx in range(len(req_msgs) - 1, -1, -1):
             if req_msgs[idx].get("role") == "user":
@@ -165,6 +178,7 @@ def call_llm_with_failover(
     deadline: Deadline,
     sleep_fn: Callable[[float], None] = time.sleep,
     max_recovery_attempts: int = 4,
+    on_pre_compress: Any = None,
 ) -> tuple[LLMResponse, list[dict[str, Any]], bool]:
     """Invoke LLM transport with classified-error recovery (compress, rotate key, fallback, non-stream)."""
     working_msgs = req_msgs
@@ -214,7 +228,11 @@ def call_llm_with_failover(
 
             if classified.should_compress:
                 compressed, did_compact = compressor.compress(
-                    working_msgs, session_id=session_id, aux_client=aux_client, keep_recent=4
+                    working_msgs,
+                    session_id=session_id,
+                    aux_client=aux_client,
+                    keep_recent=4,
+                    on_pre_compress=on_pre_compress,
                 )
                 if did_compact:
                     working_msgs = compressed

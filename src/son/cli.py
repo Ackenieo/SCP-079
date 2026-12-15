@@ -108,6 +108,8 @@ def _cmd_memory(cfg: SonConfig, action: str, item_id: str | None = None) -> int:
             {
                 "mode": cfg.runtime.mode,
                 "enabled": mem.enabled,
+                "provider": cfg.memory.provider,
+                "health": mem.health(),
                 "pending_approvals": [
                     {"item_id": i.item_id, "kind": i.kind, "summary": i.summary}
                     for i in queue.list_pending()

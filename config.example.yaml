@@ -18,6 +18,14 @@ memory:
   require_clinical_approval: true
   taint_guard: true
   redirect_clinical_from_soft: true
+  provider: builtin # builtin | lightrag
+  provider_url: "http://127.0.0.1:9621"
+  provider_api_key_env: "LIGHTRAG_API_KEY"
+  prefetch_enabled: true
+  prefetch_timeout_seconds: 6.0
+  sync_enabled: true
+  pre_compress_checkpoint: true
+  strict_pre_compress: false
 
 skills:
   allow_self_evolution: true

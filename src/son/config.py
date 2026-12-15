@@ -44,6 +44,14 @@ class MemoryConfig(FrozenModel):
     require_clinical_approval: bool = True
     taint_guard: bool = True
     redirect_clinical_from_soft: bool = True
+    provider: str = "builtin"  # builtin | lightrag | custom
+    provider_url: str = "http://127.0.0.1:9621"
+    provider_api_key_env: str = "LIGHTRAG_API_KEY"
+    prefetch_enabled: bool = True
+    prefetch_timeout_seconds: float = Field(default=6.0, gt=0)
+    sync_enabled: bool = True
+    pre_compress_checkpoint: bool = True
+    strict_pre_compress: bool = False
 
 
 class SkillsConfig(FrozenModel):

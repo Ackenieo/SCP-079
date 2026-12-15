@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), "[REDACTED_API_KEY]"),
@@ -66,8 +66,14 @@ def redact_trajectory_messages(
 class FileSafetyGuard:
     """Enforces workspace boundaries on file writes and blocks catastrophic shell commands."""
 
-    def __init__(self, workspace_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        workspace_dir: str | Path | None = None,
+        *,
+        confirm_outside_write: Callable[[Path], bool] | None = None,
+    ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve() if workspace_dir else None
+        self.confirm_outside_write = confirm_outside_write
 
     def check_write_path(self, target_path: str | Path) -> tuple[bool, str]:
         if self.workspace_dir is None:
@@ -80,6 +86,8 @@ class FileSafetyGuard:
             resolved.relative_to(self.workspace_dir)
             return True, ""
         except ValueError:
+            if self.confirm_outside_write is not None and self.confirm_outside_write(resolved):
+                return True, ""
             return False, (
                 f"FileSafetyGuard blocked write outside workspace ({self.workspace_dir}): {resolved}"
             )

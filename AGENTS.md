@@ -8,7 +8,8 @@
 
 ## 0. Git 提交与文档极简铁律
 
-- **提交身份**：固定使用 `Ackenieo <m13435714563@163.com>`，严禁 AI 代名或 `Co-authored-by` 署名。
+- **提交身份**：使用开发者本人本地已配置的 Git 身份（`git config user.name` / `user.email`，不得固定硬编码他人身份），严禁 AI 代名或 `Co-authored-by` 署名。
+- **分支与 PR 流程**：禁止直接往 `main` 提交；每次开发基于最新 `origin/main` 创建自己的分支（如 `feat/<topic>`、`fix/<topic>`），通过第 5 节门禁后推送并提 PR 合入 `main`。
 - **一事一中文提交**：每完成一件独立事项，通过第 5 节门禁后立即原子提交，格式 `<类型>(<模块>): <中文简述>`（`feat|fix|refactor|test|docs|chore|perf`），严禁把无关改动捆绑进同一提交。
 - **极简省 Token 铁律**：所有文档只写路径、符号、结论与单行列表，禁写背景散文与客套铺垫；严禁写文档消耗的 Token 超过编码本身。
 

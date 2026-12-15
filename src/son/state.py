@@ -1,0 +1,322 @@
+"""SQLite + FTS5 persistence store with hash-chained compliance audit ledger."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from son.paths import state_db_path
+
+_SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    profile TEXT NOT NULL DEFAULT 'default',
+    model TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    reasoning TEXT NOT NULL DEFAULT '',
+    tool_calls_json TEXT NOT NULL DEFAULT '[]',
+    tool_call_id TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_session_seq ON messages(session_id, seq);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+    session_id UNINDEXED,
+    role UNINDEXED,
+    content,
+    content='messages',
+    content_rowid='id'
+);
+
+CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts(rowid, session_id, role, content)
+    VALUES (new.id, new.session_id, new.role, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+    INSERT INTO messages_fts(messages_fts, rowid, session_id, role, content)
+    VALUES ('delete', old.id, old.session_id, old.role, old.content);
+END;
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    prev_sha256 TEXT NOT NULL,
+    entry_sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _compute_audit_hash(
+    session_id: str,
+    event_type: str,
+    payload_json: str,
+    prev_sha256: str,
+    created_at: str,
+) -> str:
+    canonical = f"{prev_sha256}|{session_id}|{event_type}|{payload_json}|{created_at}"
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class StateStore:
+    """Thread-local/explicitly-closed SQLite + FTS5 session & trajectory store."""
+
+    def __init__(self, db_path: str | Path | None = None) -> None:
+        self.db_path = Path(db_path) if db_path is not None else state_db_path()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode = WAL;")
+        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.commit()
+
+    def __enter__(self) -> StateStore:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None  # type: ignore[assignment]
+
+    def create_session(
+        self,
+        *,
+        session_id: str | None = None,
+        mode: str = "companion",
+        profile: str = "default",
+        model: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        sid = session_id or uuid.uuid4().hex
+        now = _utc_now()
+        self._conn.execute(
+            """
+            INSERT INTO sessions(session_id, mode, profile, model, metadata_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET updated_at = excluded.updated_at
+            """,
+            (sid, mode, profile, model, json.dumps(metadata or {}, ensure_ascii=False), now, now),
+        )
+        self._conn.commit()
+        return sid
+
+    def append_message(
+        self,
+        session_id: str,
+        *,
+        role: str,
+        content: str = "",
+        reasoning: str = "",
+        tool_calls: list[dict[str, Any]] | None = None,
+        tool_call_id: str = "",
+        name: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        next_seq = int(row["max_seq"]) + 1
+        now = _utc_now()
+        cur = self._conn.execute(
+            """
+            INSERT INTO messages(
+                session_id, seq, role, content, reasoning,
+                tool_calls_json, tool_call_id, name, metadata_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                next_seq,
+                role,
+                content,
+                reasoning,
+                json.dumps(tool_calls or [], ensure_ascii=False),
+                tool_call_id,
+                name,
+                json.dumps(metadata or {}, ensure_ascii=False),
+                now,
+            ),
+        )
+        self._conn.execute(
+            "UPDATE sessions SET updated_at = ? WHERE session_id = ?",
+            (now, session_id),
+        )
+        self._conn.commit()
+        return int(cur.lastrowid)
+
+    def get_messages(self, session_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM messages WHERE session_id = ? ORDER BY seq ASC",
+            (session_id,),
+        ).fetchall()
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            item: dict[str, Any] = {
+                "id": r["id"],
+                "session_id": r["session_id"],
+                "seq": r["seq"],
+                "role": r["role"],
+                "content": r["content"],
+                "reasoning": r["reasoning"],
+                "tool_calls": json.loads(r["tool_calls_json"]),
+                "tool_call_id": r["tool_call_id"],
+                "name": r["name"],
+                "metadata": json.loads(r["metadata_json"]),
+                "created_at": r["created_at"],
+            }
+            results.append(item)
+        return results
+
+    def list_sessions(self, *, mode: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        if mode is not None:
+            rows = self._conn.execute(
+                "SELECT * FROM sessions WHERE mode = ? ORDER BY updated_at DESC LIMIT ?",
+                (mode, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "session_id": r["session_id"],
+                "mode": r["mode"],
+                "profile": r["profile"],
+                "model": r["model"],
+                "metadata": json.loads(r["metadata_json"]),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    def search_messages(
+        self, query: str, *, limit: int = 10, session_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        cleaned = query.strip()
+        if not cleaned:
+            return []
+        tokens = [t for t in cleaned.replace('"', " ").split() if t]
+        fts_query = " OR ".join(f'"{tok}"' for tok in tokens)
+        if session_id:
+            rows = self._conn.execute(
+                """
+                SELECT m.session_id, m.seq, m.role, m.content, m.created_at
+                FROM messages_fts f
+                JOIN messages m ON m.id = f.rowid
+                WHERE messages_fts MATCH ? AND m.session_id = ?
+                ORDER BY bm25(messages_fts)
+                LIMIT ?
+                """,
+                (fts_query, session_id, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT m.session_id, m.seq, m.role, m.content, m.created_at
+                FROM messages_fts f
+                JOIN messages m ON m.id = f.rowid
+                WHERE messages_fts MATCH ?
+                ORDER BY bm25(messages_fts)
+                LIMIT ?
+                """,
+                (fts_query, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def append_audit(
+        self,
+        session_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> str:
+        last = self._conn.execute(
+            "SELECT entry_sha256 FROM audit_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        prev_sha = str(last["entry_sha256"]) if last else ("0" * 64)
+        payload_json = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+        created_at = _utc_now()
+        entry_sha = _compute_audit_hash(
+            session_id, event_type, payload_json, prev_sha, created_at
+        )
+        self._conn.execute(
+            """
+            INSERT INTO audit_events(session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (session_id, event_type, payload_json, prev_sha, entry_sha, created_at),
+        )
+        self._conn.commit()
+        return entry_sha
+
+    def verify_audit_chain(self) -> bool:
+        rows = self._conn.execute(
+            "SELECT session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at "
+            "FROM audit_events ORDER BY id ASC"
+        ).fetchall()
+        expected_prev = "0" * 64
+        for r in rows:
+            if r["prev_sha256"] != expected_prev:
+                return False
+            actual = _compute_audit_hash(
+                r["session_id"],
+                r["event_type"],
+                r["payload_json"],
+                r["prev_sha256"],
+                r["created_at"],
+            )
+            if actual != r["entry_sha256"]:
+                return False
+            expected_prev = actual
+        return True
+
+    def export_session_dict(self, session_id: str) -> dict[str, Any]:
+        sess = self._conn.execute(
+            "SELECT * FROM sessions WHERE session_id = ?", (session_id,)
+        ).fetchone()
+        if sess is None:
+            raise KeyError(f"Unknown session_id: {session_id}")
+        return {
+            "session_id": sess["session_id"],
+            "mode": sess["mode"],
+            "profile": sess["profile"],
+            "model": sess["model"],
+            "metadata": json.loads(sess["metadata_json"]),
+            "created_at": sess["created_at"],
+            "updated_at": sess["updated_at"],
+            "messages": self.get_messages(session_id),
+        }

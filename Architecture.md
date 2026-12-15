@@ -242,3 +242,4 @@
 - `tests/test_edges.py`：验证 IM 网关守卫/路由/适配器、CDP 浏览器、TTS/STT 语音与 Cron 调度
 - `tests/test_closed_loop_pipeline.py`：验证临床 RAG、缓存搜索、患者信息遮蔽、单病例闭环运行与轨迹导出
 - `tests/test_production_synthesis.py`：验证 Track 1 持久化混合 RAG、多源搜索限流、MedCase 加载、并发断点续跑与引用忠实度导出
+- `tests/test_lightrag_mcp.py`：验证回环代理绕过（`trust_env_for_url`）与 `lightrag-mcp` 桥接服务端工具契约及 ATK-04 扫描

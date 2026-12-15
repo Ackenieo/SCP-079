@@ -2,11 +2,10 @@
 
 > 维护规则：按“目录规划作用 + 一行一文件职责”维护；每次 Worktree 合并删树前，将 `.worktree/progress.md` 的确定性结构变更同步合入本文件。
 
-## 1. 运行形态与双模式基线
+## 1. 运行形态与隔离基线
 
-- **核心拓扑**：单核心 `AgentCore`（`src/son/agent/`）+ SQLite/FTS5 轨迹与哈希链审计库（`src/son/state.py`）+ 纯 OpenAI 兼容 LLM（`src/son/llm.py`）+ 领域分区工具与 MCP 治理（`src/son/tools/`）。
-- **`mode=data_synth`**：每病例独立临时目录，挂载 `mcp_servers/`（`clinical-rag-mcp`/`lightrag-mcp`/`web-search-mcp`）与 `pipelines/`，禁用记忆读写、Skill 自进化及伴侣边缘工具，产出 SFT/GRPO 训练集。
-- **`mode=companion`**：挂载持久化 `<SON_HOME>`，启用双区记忆（`soft_persona` 自进化 / `clinical_facts` HITL 确认）、Skill 自进化、Connectors 及 IM/浏览器/语音/Cron 边缘能力，预留 `HookBus` 接入未来网安护栏。
+- **核心拓扑**：单核心伴侣架构 `AgentCore`（`src/son/agent/`）+ SQLite/FTS5 轨迹与哈希链审计库（`src/son/state.py`）+ 纯 OpenAI 兼容 LLM（`src/son/llm.py`）+ 领域分区工具与 MCP 治理（`src/son/tools/`），持久化落盘至 `<SON_HOME>`，启用双区记忆、Skill 自进化、Connectors 与边缘能力，并预留 `HookBus` 异常隔离接口接入未来网安护栏。
+- **临时合成隔离（Runner 边界）**：`pipelines/run_closed_loop.py` 跑批时为每条病例绑定 `ephemeral_case_home(run_id, case_id)`，在配置层收窄 `enabled_toolsets=("medical_loop",)`、关闭外接记忆预取/同步/压缩检查点与 Skill 自进化，挂载 `mcp_servers/` 产出 SFT/GRPO 训练集。
 
 ---
 
@@ -16,7 +15,7 @@
 
 - `AGENTS.md`：项目协作与开发铁律（Git 规范、Worktree 三件套、目录所有权、五大不变量与验收门禁）
 - `Architecture.md`：本文件，全仓目录规划作用与逐文件功能速查索引
-- `README.md`：项目概览、双模式架构说明与常用 CLI 命令
+- `README.md`：项目概览、伴侣核心与临时闭环合成说明及常用 CLI 命令
 - `pyproject.toml`：包元数据、Python 版本约束、`son` CLI 脚本入口与核心依赖声明
 - `config.example.yaml`：完整声明式配置模板（runtime/llm/memory/skills/tools/backends/mcp_servers/gateway/browser/speech/cron/security_hooks）
 - `.env.example`：环境变量密钥模板（仅放 API Key/Token/SSH Key 路径，严禁放行为开关）
@@ -26,29 +25,29 @@
 
 ## 3. `src/son/` — 核心底座包（窄腰抽象层）
 
-> 规划作用：承载全局配置校验、模式/Profile 路径隔离、纯 OpenAI 兼容客户端、SQLite+FTS5 状态库、双区记忆、Skill 自进化、HITL 审批、安全钩子空壳与 CLI 入口。
+> 规划作用：承载全局配置校验、Profile/临时路径隔离、纯 OpenAI 兼容客户端、SQLite+FTS5 状态库、双区记忆、Skill 自进化、HITL 审批、安全钩子空壳与 CLI 入口。
 
 - `src/son/__init__.py`：顶层包导出（核心版本与公共入口符号）
 - `src/son/__main__.py`：支持 `python -m son` 直接调用 `son.cli.main`
 - `src/son/cli.py`：精简 CLI 与 REPL 入口（`son -q`、`son chat`、`son mcp test`、`son memory`、`son cron`、`son rag ingest`、`son synth export`）
-- `src/son/config.py`：基于 Pydantic 不可变模型的声明式配置加载与校验（`SonConfig`、`load_config`、`RuntimeMode`）
-- `src/son/paths.py`：基于 `ContextVar` 的 Profile 作用域目录解析与 `data_synth` 临时隔离上下文（`get_son_home`、`ephemeral_case_home`）
-- `src/son/llm.py`：纯 OpenAI 兼容 `/chat/completions` 客户端（零厂商 OAuth、指数退避重试、回环地址自动绕过系统代理 `trust_env_for_url`）
-- `src/son/hooks.py`：零开销安全与生命周期扩展空壳（`ModelHook`、`ToolMiddleware`、`GatewayHook`、`HookBus`），供未来网安护栏与审计无痛挂载
-- `src/son/state.py`：SQLite + FTS5 会话/轨迹持久化存储与防篡改哈希链合规审计账本（`StateStore`）
+- `src/son/config.py`：基于 Pydantic 不可变模型的声明式配置加载与校验（`SonConfig`、`load_config`）
+- `src/son/paths.py`：基于 `ContextVar` 的 Profile 作用域目录解析与单病例临时隔离上下文（`get_son_home`、`ephemeral_case_home`）
+- `src/son/llm.py`：纯 OpenAI 兼容 `/chat/completions` 客户端（零厂商 OAuth、连接池复用、`LLMError(status_code, response)`、指数退避重试、回环绕过系统代理 `trust_env_for_url`）
+- `src/son/hooks.py`：零开销异常隔离扩展空壳（`ModelHook`、`ToolMiddleware`、`GatewayHook`、`HookBus` + `_safe_call` 降级保护），供未来网安护栏与审计无痛挂载
+- `src/son/state.py`：线程安全 SQLite + FTS5 会话/轨迹持久化存储（`check_same_thread=False` + `RLock` + `BEGIN IMMEDIATE`）与防篡改哈希链合规审计账本（`StateStore`）
 - `src/son/approval.py`：HITL 写审批队列（`WriteApprovalQueue`）与指令注入扫描器（`scan_instruction_injection`）
-- `src/son/skills.py`：Skill 持久化仓库与自进化策展闭环（`SkillStore`、`SkillCurator`，`data_synth` 模式自动关闭）
+- `src/son/skills.py`：Skill 持久化仓库与自进化策展闭环（`SkillStore`、`SkillCurator`，由 `SkillsConfig` 开关控制）
 
 ---
 
 ## 3.5 `src/son/memory/` — 模块化双区记忆与可插拔 `MemoryProvider` 栈
 
-> 规划作用：对齐 `SCP-079` 工业级文件记忆与生命周期架构（`§` 分隔、文件锁、漂移 `.bak` 保护、宽容匹配、`MemoryProvider` + `MemoryManager` 预取/同步/压缩检查点/熔断），同时硬守 `data_synth` 禁用与 `clinical_facts` ATK-06/HITL 底线。
+> 规划作用：对齐 `SCP-079` 工业级文件记忆与生命周期架构（`§` 分隔、文件锁、漂移 `.bak` 保护、宽容匹配、`MemoryProvider` + `MemoryManager` 预取/同步/压缩检查点/熔断），同时硬守 `clinical_facts` ATK-06/HITL（或可配置自动入账）底线。
 
 - `src/son/memory/__init__.py`：记忆包门面，统一导出双区存储、Provider 契约与 `MemoryManager`
 - `src/son/memory/store.py`：软记忆存储 `SoftMemoryStore`（`MEMORY.md`/`USER.md`：`\n§\n` 分隔、兼容旧列表读取、跨平台文件锁、漂移 `.bak` 拒写、不可读拒覆盖、排版宽容匹配、批量操作与临床实体拦截）
-- `src/son/memory/clinical.py`：硬医疗档案存储 `ClinicalFactsStore`（`CLINICAL_FACTS.json`：跨平台文件锁、SHA-256 哈希链账本与完整性校验、ATK-06 污染阻断、HITL 暂存提交）
-- `src/son/memory/dual_zone.py`：模式感知门面 `DualZoneMemory`（协调软/硬两区、`data_synth` 禁用与健康摘要）
+- `src/son/memory/clinical.py`：硬医疗档案存储 `ClinicalFactsStore`（`CLINICAL_FACTS.json`：跨平台文件锁、SHA-256 哈希链账本与完整性校验、ATK-06 污染阻断、HITL 暂存或 `require_approval=False` 自动提交）
+- `src/son/memory/dual_zone.py`：双区协调门面 `DualZoneMemory`（协调软/硬两区与健康摘要）
 - `src/son/memory/provider.py`：可插拔 `MemoryProvider` 抽象基类、`BuiltinDualZoneProvider`、`RecallStatus`、`TRIVIAL_PROMPT_RE` 与 `ctx_bound`/`spawn_context_thread` 跨线程 Profile 隔离
 - `src/son/memory/query_rewrite.py`：召回查询改写（`rewrite_recall_query`，处理短句/指代补全）与临时回合注入格式化（`build_memory_context_block`）
 - `src/son/memory/lightrag_provider.py`：可选外部 `LightRAGMemoryProvider`（对接本地 LightRAG `/query/data` 与 `/health`，只读预取不触碰 `clinical_facts`）
@@ -61,12 +60,12 @@
 > 规划作用：实现高可靠、Prompt 缓存安全的多阶段回合执行引擎与恢复子系统，统一支撑数据合成长闭环与伴侣多轮交互。
 
 - `src/son/agent/__init__.py`：`AgentCore` 包门面与子系统公共导出
-- `src/son/agent/core.py`：`AgentCore` 主编排器（初始化冻结 System Prompt、挂载内置/MCP/委派工具、驱动多阶段回合循环与上下文压缩）
+- `src/son/agent/core.py`：`AgentCore` 主编排器（初始化冻结 System Prompt、按回合重置 `context_tainted`、驱动多阶段回合循环、处理复读重试、挂载内置/MCP/委派工具与上下文压缩）
 - `src/son/agent/turn_phases.py`：多阶段回合状态机（`run_preflight` → `assemble_request` → `call_llm_with_failover` → `process_response` → `execute_tool_round` → `finalize_turn`）
 - `src/son/agent/budget.py`：线程安全迭代预算（`IterationBudget` 含退款与收尾宽限）、单调截止时间（`Deadline`）、中断/引导控制（`InterruptController`）与急停（`EmergencyStop`）
 - `src/son/agent/errors.py`：优先级有序的 API 错误分类器（`FailoverReason`、`classify_error`）、恢复建议与退避计算（`compute_backoff`）
 - `src/son/agent/credentials.py`：Profile 作用域密钥（`scoped_secrets`）、多 Key 轮换池（`CredentialPool`）与模型降级路由器（`FallbackRouter`）
-- `src/son/agent/transport.py`：流式 SSE 与非流式 OpenAI 兼容传输（`ChatCompletionsTransport`、`parse_sse_stream`）及 `<think>` 标签提取清洗（`scrub_think_tags`）
+- `src/son/agent/transport.py`：流式 SSE（固定 `stream_options.include_usage=True`）与非流式 OpenAI 兼容传输（`ChatCompletionsTransport`、复用连接池与 `LLMError` 状态码透传、`parse_sse_stream`）及 `<think>` 标签提取清洗（`scrub_think_tags`）
 - `src/son/agent/prompt_builder.py`：会话启动 System Prompt 装配（`PromptAssembler`）、工作区上下文加载、子目录提示收集与 Skill 指令格式化
 - `src/son/agent/prompt_cache.py`：Prompt 缓存前缀分片 blake2b-16 摘要、偏移定位（`diverged_at`）与命中率追踪（`PromptCacheTracker`）
 - `src/son/agent/context_engine.py`：两阶段上下文引擎（token 估算、消息轨迹修复 `repair_transcript`、Stage 1 零 LLM 旧工具结果裁剪、Stage 2 保护 `_pinned` 的边界感知压缩 `ContextCompressor`）
@@ -76,19 +75,19 @@
 - `src/son/agent/verify.py`：验证项执行器（`VerificationRunner`）与未通过验真禁停机门禁（`VerificationStopGate`）
 - `src/son/agent/auxiliary.py`：辅助侧路 LLM 客户端（`AuxiliaryClient`：熔断器 `AuxiliaryHealth`、JSON 重试与会话标题生成）
 - `src/son/agent/telemetry.py`：Token 用量记账（`UsageAccounting`）、费用计量表（`UsageGauge`）与隐私安全结构化遥测（`TelemetryEmitter`）
-- `src/son/agent/subagents.py`：受深度上限约束的并行/串行子 Agent 管理器（`SubagentManager`，继承模式隔离并对输出脱敏）
-- `src/son/agent/voice_route.py`：语音回合路由器（`VoiceTurnRouter`：STT → `AgentCore` → TTS，仅 `companion` 模式）
+- `src/son/agent/subagents.py`：受深度上限约束的并行/串行子 Agent 管理器（`SubagentManager`，继承配置并对输出脱敏）
+- `src/son/agent/voice_route.py`：语音回合路由器（`VoiceTurnRouter`：STT → `AgentCore` → TTS）
 
 ---
 
 ## 5. `src/son/tools/` — 领域分区工具体系
 
-> 规划作用：顶层提供工具注册、Schema 清洗、参数强转、大输出落盘、按需延迟加载与模式化工具集分组；全部具体工具按业务域拆入独立子包，避免巨型单文件。
+> 规划作用：顶层提供工具注册、Schema 清洗、参数强转、大输出落盘、按需延迟加载与工具集分组；全部具体工具按业务域拆入独立子包，避免巨型单文件。
 
 ### `src/son/tools/`（工具核心基础设施）
 - `src/son/tools/__init__.py`：工具包门面与各领域子包/基础设施导出
-- `src/son/tools/registry.py`：工具注册中心（`ToolSpec`、`ToolRegistry`）、JSON Schema 校验、`HookBus` 中间件分发与外部输出污染标记（taint tracking）
-- `src/son/tools/toolsets.py`：领域工具集定义、高层组合包展开（`medical_loop`/`data_clean`/`companion`/`sec_ops`）及 `data_synth` 禁用集合强制过滤
+- `src/son/tools/registry.py`：工具注册中心（`ToolSpec`、`ToolRegistry`、`include` 与 `toolsets` 取交集）、JSON Schema 校验、`HookBus` 中间件分发与外部输出污染标记（taint tracking）
+- `src/son/tools/toolsets.py`：领域工具集定义与高层组合包展开（`medical_loop`/`data_clean`/`companion`/`sec_ops`，默认包含 `delegation`）
 - `src/son/tools/builtins.py`：跨领域子包的内置工具统一发现与注册编排器（`discover_builtin_tools`、`register_builtin_tools`）
 - `src/son/tools/arg_coercion.py`：模型工具参数类型宽容强转与多厂商安全 JSON Schema 净化（剥离 `$schema` 等不兼容键）
 - `src/son/tools/output_limits.py`：ANSI 转义清理（`strip_ansi`）与超长工具输出自动落盘溢出存储（`ToolResultStorage`）
@@ -131,7 +130,7 @@
 - `src/son/tools/mcp/tool.py`：注册 `mcp_status` 工具查看已挂载 MCP 服务与锁定状态
 
 ### `src/son/tools/connectors/` — 外部连接器与目录生命周期域
-> 规划作用：提供伴侣模式下外部托管应用连接器、本地 MCP 连接与插件/Skill 目录的统一状态机治理、网关桥接与数据使用策略控制（`data_synth` 禁用）。
+> 规划作用：提供外部托管应用连接器、本地 MCP 连接与插件/Skill 目录的统一状态机治理、网关桥接与数据使用策略控制。
 
 - `src/son/tools/connectors/__init__.py`：连接器边界门面（PEP 562 `__getattr__` 懒加载，避免冷启动开销）
 - `src/son/tools/connectors/contract.py`：连接器生命周期状态机契约（状态枚举、执行者权限与合法迁移校验）
@@ -143,7 +142,7 @@
 - `src/son/tools/connectors/dispatch.py`：连接器工具分发器（强制 `DataUsePolicy` 检查与批量执行）
 - `src/son/tools/connectors/catalog.py`：插件/Skill 目录注册表（供 `manage_catalog` 搜索与安装）
 - `src/son/tools/connectors/catalog_tool.py`：目录生命周期工具逻辑（`search`/`status`/`install`/`enable`，由 `ConnectionOperation` 驱动）
-- `src/son/tools/connectors/tool.py`：注册 `manage_connections` 与 `manage_catalog` 工具（仅 `companion` 模式）
+- `src/son/tools/connectors/tool.py`：注册 `manage_connections` 与 `manage_catalog` 工具
 - `src/son/tools/connectors/gateway/__init__.py`：连接器网关客户端子包导出
 - `src/son/tools/connectors/gateway/names.py`：连接器工具命名规则与批处理哨兵常量
 - `src/son/tools/connectors/gateway/config.py`：连接器网关可用性判断与访客身份配置
@@ -154,10 +153,10 @@
 - `src/son/tools/connectors/portal/tools_cache.py`：`<SON_HOME>/cache` 下的 Portal 工具定义 TTL 缓存
 
 ### `src/son/tools/memory/`、`skills/`、`workflow/` — 记忆、技能治理与工作流域
-> 规划作用：把双区记忆读写、Skill 安全治理与交互工作流封装为标准工具，受 `mode` 与安全规则约束。
+> 规划作用：把双区记忆读写、Skill 安全治理与交互工作流封装为标准工具，受 `enabled_toolsets` 与安全规则约束。
 
 - `src/son/tools/memory/__init__.py`：记忆工具子包导出
-- `src/son/tools/memory/tool.py`：注册 `memory_manage`、`clinical_facts_propose`、`session_search`（仅 `companion` 模式）
+- `src/son/tools/memory/tool.py`：注册 `memory_manage`、`clinical_facts_propose`、`session_search`
 - `src/son/tools/skills/__init__.py`：Skill 治理与工具子包导出
 - `src/son/tools/skills/guard.py`：Skill Markdown 与内嵌 Python 代码块的 AST 与危险模式静态审计
 - `src/son/tools/skills/linter.py`：Skill 元数据与格式规范检查器
@@ -187,7 +186,7 @@
 
 ## 7. `src/son/{gateway,browser,speech,cron}/` — 伴侣边缘能力包
 
-> 规划作用：支撑个人医疗伴侣日常触达（多平台 IM、网页检索浏览、语音交互、用药/复诊定时提醒）；在 `data_synth` 模式下隔离关闭，后续按 Route A Track 2–3 持续深化。
+> 规划作用：支撑个人医疗伴侣日常触达（多平台 IM、网页检索浏览、语音交互、用药/复诊定时提醒），后续按 Route A Track 2–3 持续深化。
 
 ### `src/son/gateway/` — IM 多平台网关
 - `src/son/gateway/__init__.py`：IM 网关子包导出
@@ -210,7 +209,7 @@
 - `src/son/cron/__init__.py`：Cron 子包导出
 - `src/son/cron/schedule.py`：纯 Python 5 字段 Cron 表达式解析与时间点匹配器
 - `src/son/cron/scheduler.py`：定时任务持久化存储与调度器（`CronJobStore`、`CronScheduler`）
-- `src/son/cron/tool.py`：注册 `cron_manage` 工具（`data_synth` 模式禁用）
+- `src/son/cron/tool.py`：注册 `cron_manage` 工具
 
 ---
 
@@ -237,7 +236,7 @@
 - `pipelines/__init__.py`：数据合成流水线包标记
 - `pipelines/dataset.py`：临床病例集加载器（兼容原生与 `MedCaseReasoning` 格式）、去重与分片
 - `pipelines/patient_simulator.py`：信息遮蔽患者模拟器（首轮仅吐主诉/人口学信息、按问揭露细节、防 Ground Truth 泄露与揭露账本）
-- `pipelines/run_closed_loop.py`：5 阶段双端闭环运行器（并发批跑、SQLite/JSONL 断点续跑 `CheckpointLedger`、成本上限与 CLI）
+- `pipelines/run_closed_loop.py`：5 阶段双端闭环运行器（Runner 边界注入 `ephemeral_case_home`、收窄 `_SYNTH_TOOLSETS` 与禁用外接记忆/Skill 写入；并发批跑、断点续跑 `CheckpointLedger`、成本上限与 CLI）
 - `pipelines/export_trajectories.py`：4 层轨迹硬过滤（闭环结构/工具合规/格式去噪/结果一致性）、`chunk_id` 引用忠实度核验、4 维 `ClinicalJudge` 打分与 PHI/密钥脱敏导出
 
 ---
@@ -247,7 +246,7 @@
 > 规划作用：按模块镜像验证所有架构不变量、安全边界（ATK-04/05/06）、异常恢复与闭环流水线，全部在隔离临时目录运行。
 
 - `tests/test_core_and_state.py`：验证 `SonConfig`、Profile 路径隔离、`StateStore`+FTS5+审计链、`HookBus` 与 `AgentCore` 基础闭环
-- `tests/test_mode_and_memory.py`：验证 `data_synth` 模式隔离与双区记忆 ATK-06 防投毒及 HITL 审批流
+- `tests/test_mode_and_memory.py`：验证临时病例目录/受限工具集隔离与双区记忆 ATK-06 防投毒及 HITL 审批流
 - `tests/test_agent_subsystems.py`：验证预算/截止时间、Prompt 缓存偏移、两阶段压缩、工具循环护栏、脱敏、快照与验真门禁
 - `tests/test_agent_recovery_and_subagents.py`：验证错误分级、溢出压缩与凭据轮换恢复、SSE 流式解析、辅助 LLM、子 Agent 与语音路由
 - `tests/test_tools_domains.py`：验证 `file_ops`、`terminal`、`code_exec`、`mcp`（ATK-04/05）、`skills`（AST 审计/来源锁）、`workflow` 与 `deferral`
@@ -258,3 +257,4 @@
 - `tests/test_production_synthesis.py`：验证 Track 1 持久化混合 RAG、多源搜索限流、MedCase 加载、并发断点续跑与引用忠实度导出
 - `tests/test_lightrag_mcp.py`：验证回环代理绕过（`trust_env_for_url`）与 `lightrag-mcp` 桥接服务端工具契约及 ATK-04 扫描
 - `tests/test_memory_architecture.py`：验证 `SoftMemoryStore`（`§`/锁/漂移/宽容匹配）、临床账本防篡改、`MemoryManager` 生命周期/熔断/脱敏、`LightRAGMemoryProvider` 与压缩前 fail-closed 检查点
+- `tests/test_review_fixes.py`：验证 `StateStore` 多线程并发与哈希链、`tools.include` 交集约束、单轮 taint 重置、流式 usage/错误分类、复读重试、`require_approval=False`、`HookBus` 异常隔离与 `delegate_task` 默认暴露

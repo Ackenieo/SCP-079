@@ -1,9 +1,9 @@
 # son (SCP-079 Clean-Room Core)
 
-A clean-room, dual-mode core architecture designed for two tightly coupled missions on one shared codebase:
+A clean-room personal medical companion core with an isolated closed-loop clinical data synthesis runner:
 
-1. **`mode: data_synth`** — Drives a 5-stage long closed-loop clinical data synthesis & 4-layer cleaning pipeline (*Initial Inquiry → RAG / Search → Evidence Check → Targeted Follow-up → Structured Convergence*) with per-case ephemeral isolation.
-2. **`mode: companion`** — Serves as an evolving personal medical companion with dual-zone memory (`soft_persona` vs HITL-confirmed `clinical_facts`), IM gateway adapters, CDP/Camofox browser automation, TTS/STT speech, Cron reminders, and a zero-overhead `HookBus` reservation layer for future security guardrails.
+1. **Medical Companion Core (`src/son/`)** — An evolving personal medical companion with dual-zone memory (`soft_persona` vs HITL-confirmed `clinical_facts`), IM gateway adapters, CDP/Camofox browser automation, TTS/STT speech, Cron reminders, and a zero-overhead `HookBus` reservation layer for future security guardrails.
+2. **Ephemeral Synthesis Pipeline (`pipelines/run_closed_loop.py`)** — Drives the 5-stage closed-loop clinical data synthesis & 4-layer cleaning pipeline (*Initial Inquiry → RAG / Search → Evidence Check → Targeted Follow-up → Structured Convergence*) by binding each case to an `ephemeral_case_home` and restricting `enabled_toolsets` to `("medical_loop",)`.
 
 ---
 
@@ -11,7 +11,7 @@ A clean-room, dual-mode core architecture designed for two tightly coupled missi
 
 ```text
 son/
-├── config.example.yaml          # runtime.mode (companion | data_synth), OpenAI-compat LLM, MCP, backends
+├── config.example.yaml          # Runtime profile, OpenAI-compat LLM, MCP, backends
 ├── .env.example                 # Secrets only
 ├── commit.md                    # Atomic milestone commit ledger (pre-git)
 ├── src/son/
@@ -22,7 +22,7 @@ son/
 │   ├── state.py                 # SQLite + FTS5 + hash-chained audit_events
 │   ├── approval.py              # Instruction-injection scanner & WriteApprovalQueue
 │   ├── memory.py                # DualZoneMemory (soft_persona + ATK-06 guarded clinical_facts)
-│   ├── skills.py                # Markdown+YAML skills & SkillCurator (disabled in data_synth)
+│   ├── skills.py                # Markdown+YAML skills & SkillCurator
 │   ├── agent/                   # Full modular AgentCore package:
 │   │   ├── core.py              #   AgentCore orchestrator (frozen prompt + taint tracking + delegate_task)
 │   │   ├── turn_phases.py       #   Preflight, assembly, failover, response check, parallel tool round, finalize
@@ -79,8 +79,8 @@ son/
 ## Key Invariants
 
 - **Prompt-Cache Prefix Stability**: `AgentCore.frozen_system_prompt` is assembled once at session start and never mutated mid-session.
-- **Dual-Mode Isolation (`data_synth` vs `companion`)**:
-  - `data_synth` creates an isolated `ephemeral_case_home(run_id, case_id)` per clinical case, disables memory read/write, disables skill evolution/curation, and strips `companion` / `cron` tools.
+- **Ephemeral Batch Synthesis Isolation**:
+  - `pipelines/run_closed_loop.py` creates an isolated `ephemeral_case_home(run_id, case_id)` per clinical case, disables skill evolution/curation, and limits toolsets to `("medical_loop",)`.
 - **ATK-06 Clinical Memory Protection**:
   - Soft preferences (`MEMORY.md` / `USER.md`) support self-evolution while intercepting clinical entities and instruction-injection attempts.
   - Hard clinical facts (`CLINICAL_FACTS.json`) cannot be written directly by agent tools: tainted contexts (after reading RAG/web/browser/MCP outputs) are hard-blocked from auto-staging, and clean proposals require explicit owner confirmation via `WriteApprovalQueue` with SHA-256 hash chaining.

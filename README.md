@@ -1,4 +1,4 @@
-# son (SCP-079 Clean-Room Core)
+# chm is my son (SCP-079 Clean-Room Core)
 
 A clean-room personal medical companion core with an isolated closed-loop clinical data synthesis runner:
 

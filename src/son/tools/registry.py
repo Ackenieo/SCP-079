@@ -113,10 +113,10 @@ class ToolRegistry:
         for spec in self._specs.values():
             if spec.name in exclude_set:
                 continue
-            if include_set is not None:
-                if spec.name not in include_set:
-                    continue
-            elif allowed_sets is not None and spec.toolset not in allowed_sets:
+            # include narrows the toolset/mode filter; it must never widen it.
+            if allowed_sets is not None and spec.toolset not in allowed_sets:
+                continue
+            if include_set is not None and spec.name not in include_set:
                 continue
             if spec.check_fn is not None and not spec.check_fn(ctx):
                 continue

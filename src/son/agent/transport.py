@@ -167,6 +167,16 @@ class ChatCompletionsTransport:
             self.config = config or LLMConfig()
             self._client = OpenAICompatClient(self.config, transport=transport)
             self._transport = transport
+        # Reuse the client's connection pool unless a different transport was forced.
+        self._http = (
+            httpx.Client(
+                timeout=self.config.timeout_seconds,
+                transport=transport,
+                trust_env=trust_env_for_url(self.config.base_url),
+            )
+            if client is not None and transport is not None
+            else self._client._http
+        )
         self.stream = stream
         self.reasoning_effort = reasoning_effort
 
@@ -212,28 +222,40 @@ class ChatCompletionsTransport:
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
+        if use_stream:
+            # Without this OpenAI-compatible servers (incl. vLLM) send no usage chunk and budgets see 0 tokens.
+            body["stream_options"] = {"include_usage": True}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
 
-        with httpx.Client(
-            timeout=eff_timeout,
-            transport=self._transport,
-            trust_env=trust_env_for_url(endpoint),
-        ) as http:
+        def _send_with(http: httpx.Client) -> LLMResponse:
             if use_stream:
-                with http.stream("POST", endpoint, headers=headers, json=body) as resp:
+                with http.stream("POST", endpoint, headers=headers, json=body, timeout=eff_timeout) as resp:
                     if resp.status_code >= 400:
                         raw_err = resp.read().decode("utf-8", errors="replace")
-                        err = LLMError(f"LLM endpoint error {resp.status_code}: {raw_err[:500]}")
-                        setattr(err, "status_code", resp.status_code)
-                        setattr(err, "response", resp)
-                        raise err
+                        raise LLMError(
+                            f"LLM endpoint error {resp.status_code}: {raw_err[:500]}",
+                            status_code=resp.status_code,
+                            response=resp,
+                        )
                     return parse_sse_stream(resp.iter_lines(), callbacks=callbacks)
 
-            resp = http.post(endpoint, headers=headers, json=body)
+            resp = http.post(endpoint, headers=headers, json=body, timeout=eff_timeout)
             if resp.status_code >= 400:
-                err = LLMError(f"LLM endpoint error {resp.status_code}: {resp.text[:500]}")
-                setattr(err, "status_code", resp.status_code)
-                setattr(err, "response", resp)
-                raise err
+                raise LLMError(
+                    f"LLM endpoint error {resp.status_code}: {resp.text[:500]}",
+                    status_code=resp.status_code,
+                    response=resp,
+                )
             return parse_openai_response(resp.json())
+
+        # Keep pooled client for matching proxy settings; fall back only when base_url switches loopback/proxy behavior.
+        want_trust_env = trust_env_for_url(endpoint)
+        if base_url is not None and want_trust_env != trust_env_for_url(self.config.base_url):
+            with httpx.Client(
+                timeout=eff_timeout,
+                transport=self._transport,
+                trust_env=want_trust_env,
+            ) as http:
+                return _send_with(http)
+        return _send_with(self._http)

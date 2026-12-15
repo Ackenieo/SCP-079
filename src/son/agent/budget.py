@@ -86,9 +86,9 @@ class Deadline:
         )
 
     def remaining_seconds(self) -> float | None:
-        if self._deadline is None:
+        if self.timeout_seconds is None:
             return None
-        return max(0.0, self._deadline - time.monotonic())
+        return max(0.0, self.timeout_seconds - (time.monotonic() - self._started))
 
     @property
     def expired(self) -> bool:

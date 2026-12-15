@@ -158,6 +158,9 @@ class ClinicalFactsStore:
             source_session_id=source_session_id,
             tainted=tainted,
         )
+        if not self.require_approval:
+            # Same ledger path as owner approval, just auto-confirmed.
+            return {**self.commit_approved(item.item_id, approval_queue, confirmed_by="auto"), "item_id": item.item_id}
         return {
             "success": True,
             "staged": True,

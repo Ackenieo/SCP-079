@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from son.paths import state_db_path
 
@@ -92,7 +94,9 @@ class StateStore:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else state_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        # Shared across the read-only tool thread pool; every access goes through self._lock.
+        self._conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
+        self._lock = threading.RLock()
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL;")
         self._conn.executescript(_SCHEMA_SQL)
@@ -105,9 +109,22 @@ class StateStore:
         self.close()
 
     def close(self) -> None:
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None  # type: ignore[assignment]
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None  # type: ignore[assignment]
+
+    @contextmanager
+    def _write_tx(self) -> Iterator[sqlite3.Connection]:
+        """Serialize writers in-process (lock) and across processes (BEGIN IMMEDIATE)."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.rollback()
+                raise
+            self._conn.commit()
 
     def create_session(
         self,
@@ -120,15 +137,15 @@ class StateStore:
     ) -> str:
         sid = session_id or uuid.uuid4().hex
         now = _utc_now()
-        self._conn.execute(
-            """
-            INSERT INTO sessions(session_id, mode, profile, model, metadata_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(session_id) DO UPDATE SET updated_at = excluded.updated_at
-            """,
-            (sid, mode, profile, model, json.dumps(metadata or {}, ensure_ascii=False), now, now),
-        )
-        self._conn.commit()
+        with self._write_tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO sessions(session_id, mode, profile, model, metadata_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET updated_at = excluded.updated_at
+                """,
+                (sid, mode, profile, model, json.dumps(metadata or {}, ensure_ascii=False), now, now),
+            )
         return sid
 
     def append_message(
@@ -143,45 +160,46 @@ class StateStore:
         name: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> int:
-        row = self._conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages WHERE session_id = ?",
-            (session_id,),
-        ).fetchone()
-        next_seq = int(row["max_seq"]) + 1
-        now = _utc_now()
-        cur = self._conn.execute(
-            """
-            INSERT INTO messages(
-                session_id, seq, role, content, reasoning,
-                tool_calls_json, tool_call_id, name, metadata_json, created_at
+        with self._write_tx() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            next_seq = int(row["max_seq"]) + 1
+            now = _utc_now()
+            cur = conn.execute(
+                """
+                INSERT INTO messages(
+                    session_id, seq, role, content, reasoning,
+                    tool_calls_json, tool_call_id, name, metadata_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    next_seq,
+                    role,
+                    content,
+                    reasoning,
+                    json.dumps(tool_calls or [], ensure_ascii=False),
+                    tool_call_id,
+                    name,
+                    json.dumps(metadata or {}, ensure_ascii=False),
+                    now,
+                ),
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                next_seq,
-                role,
-                content,
-                reasoning,
-                json.dumps(tool_calls or [], ensure_ascii=False),
-                tool_call_id,
-                name,
-                json.dumps(metadata or {}, ensure_ascii=False),
-                now,
-            ),
-        )
-        self._conn.execute(
-            "UPDATE sessions SET updated_at = ? WHERE session_id = ?",
-            (now, session_id),
-        )
-        self._conn.commit()
+            conn.execute(
+                "UPDATE sessions SET updated_at = ? WHERE session_id = ?",
+                (now, session_id),
+            )
         return int(cur.lastrowid)
 
     def get_messages(self, session_id: str) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            "SELECT * FROM messages WHERE session_id = ? ORDER BY seq ASC",
-            (session_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM messages WHERE session_id = ? ORDER BY seq ASC",
+                (session_id,),
+            ).fetchall()
         results: list[dict[str, Any]] = []
         for r in rows:
             item: dict[str, Any] = {
@@ -201,16 +219,17 @@ class StateStore:
         return results
 
     def list_sessions(self, *, mode: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        if mode is not None:
-            rows = self._conn.execute(
-                "SELECT * FROM sessions WHERE mode = ? ORDER BY updated_at DESC LIMIT ?",
-                (mode, limit),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+        with self._lock:
+            if mode is not None:
+                rows = self._conn.execute(
+                    "SELECT * FROM sessions WHERE mode = ? ORDER BY updated_at DESC LIMIT ?",
+                    (mode, limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
         return [
             {
                 "session_id": r["session_id"],
@@ -232,29 +251,19 @@ class StateStore:
             return []
         tokens = [t for t in cleaned.replace('"', " ").split() if t]
         fts_query = " OR ".join(f'"{tok}"' for tok in tokens)
-        if session_id:
+        session_filter = "AND m.session_id = ?" if session_id else ""
+        params = (fts_query, session_id, limit) if session_id else (fts_query, limit)
+        with self._lock:
             rows = self._conn.execute(
-                """
+                f"""
                 SELECT m.session_id, m.seq, m.role, m.content, m.created_at
                 FROM messages_fts f
                 JOIN messages m ON m.id = f.rowid
-                WHERE messages_fts MATCH ? AND m.session_id = ?
+                WHERE messages_fts MATCH ? {session_filter}
                 ORDER BY bm25(messages_fts)
                 LIMIT ?
                 """,
-                (fts_query, session_id, limit),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT m.session_id, m.seq, m.role, m.content, m.created_at
-                FROM messages_fts f
-                JOIN messages m ON m.id = f.rowid
-                WHERE messages_fts MATCH ?
-                ORDER BY bm25(messages_fts)
-                LIMIT ?
-                """,
-                (fts_query, limit),
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -264,30 +273,31 @@ class StateStore:
         event_type: str,
         payload: dict[str, Any],
     ) -> str:
-        last = self._conn.execute(
-            "SELECT entry_sha256 FROM audit_events ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        prev_sha = str(last["entry_sha256"]) if last else ("0" * 64)
         payload_json = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-        created_at = _utc_now()
-        entry_sha = _compute_audit_hash(
-            session_id, event_type, payload_json, prev_sha, created_at
-        )
-        self._conn.execute(
-            """
-            INSERT INTO audit_events(session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (session_id, event_type, payload_json, prev_sha, entry_sha, created_at),
-        )
-        self._conn.commit()
+        with self._write_tx() as conn:
+            last = conn.execute(
+                "SELECT entry_sha256 FROM audit_events ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            prev_sha = str(last["entry_sha256"]) if last else ("0" * 64)
+            created_at = _utc_now()
+            entry_sha = _compute_audit_hash(
+                session_id, event_type, payload_json, prev_sha, created_at
+            )
+            conn.execute(
+                """
+                INSERT INTO audit_events(session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, event_type, payload_json, prev_sha, entry_sha, created_at),
+            )
         return entry_sha
 
     def verify_audit_chain(self) -> bool:
-        rows = self._conn.execute(
-            "SELECT session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at "
-            "FROM audit_events ORDER BY id ASC"
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT session_id, event_type, payload_json, prev_sha256, entry_sha256, created_at "
+                "FROM audit_events ORDER BY id ASC"
+            ).fetchall()
         expected_prev = "0" * 64
         for r in rows:
             if r["prev_sha256"] != expected_prev:
@@ -305,9 +315,10 @@ class StateStore:
         return True
 
     def export_session_dict(self, session_id: str) -> dict[str, Any]:
-        sess = self._conn.execute(
-            "SELECT * FROM sessions WHERE session_id = ?", (session_id,)
-        ).fetchone()
+        with self._lock:
+            sess = self._conn.execute(
+                "SELECT * FROM sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
         if sess is None:
             raise KeyError(f"Unknown session_id: {session_id}")
         return {

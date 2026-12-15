@@ -37,8 +37,22 @@
 - `src/son/hooks.py`：零开销安全与生命周期扩展空壳（`ModelHook`、`ToolMiddleware`、`GatewayHook`、`HookBus`），供未来网安护栏与审计无痛挂载
 - `src/son/state.py`：SQLite + FTS5 会话/轨迹持久化存储与防篡改哈希链合规审计账本（`StateStore`）
 - `src/son/approval.py`：HITL 写审批队列（`WriteApprovalQueue`）与指令注入扫描器（`scan_instruction_injection`）
-- `src/son/memory.py`：双区记忆存储（`soft_persona` 允许自进化 / `clinical_facts` 强制 HITL 确认与污染态阻断，防 ATK-06 投毒）
 - `src/son/skills.py`：Skill 持久化仓库与自进化策展闭环（`SkillStore`、`SkillCurator`，`data_synth` 模式自动关闭）
+
+---
+
+## 3.5 `src/son/memory/` — 模块化双区记忆与可插拔 `MemoryProvider` 栈
+
+> 规划作用：对齐 `SCP-079` 工业级文件记忆与生命周期架构（`§` 分隔、文件锁、漂移 `.bak` 保护、宽容匹配、`MemoryProvider` + `MemoryManager` 预取/同步/压缩检查点/熔断），同时硬守 `data_synth` 禁用与 `clinical_facts` ATK-06/HITL 底线。
+
+- `src/son/memory/__init__.py`：记忆包门面，统一导出双区存储、Provider 契约与 `MemoryManager`
+- `src/son/memory/store.py`：软记忆存储 `SoftMemoryStore`（`MEMORY.md`/`USER.md`：`\n§\n` 分隔、兼容旧列表读取、跨平台文件锁、漂移 `.bak` 拒写、不可读拒覆盖、排版宽容匹配、批量操作与临床实体拦截）
+- `src/son/memory/clinical.py`：硬医疗档案存储 `ClinicalFactsStore`（`CLINICAL_FACTS.json`：跨平台文件锁、SHA-256 哈希链账本与完整性校验、ATK-06 污染阻断、HITL 暂存提交）
+- `src/son/memory/dual_zone.py`：模式感知门面 `DualZoneMemory`（协调软/硬两区、`data_synth` 禁用与健康摘要）
+- `src/son/memory/provider.py`：可插拔 `MemoryProvider` 抽象基类、`BuiltinDualZoneProvider`、`RecallStatus`、`TRIVIAL_PROMPT_RE` 与 `ctx_bound`/`spawn_context_thread` 跨线程 Profile 隔离
+- `src/son/memory/query_rewrite.py`：召回查询改写（`rewrite_recall_query`，处理短句/指代补全）与临时回合注入格式化（`build_memory_context_block`）
+- `src/son/memory/lightrag_provider.py`：可选外部 `LightRAGMemoryProvider`（对接本地 LightRAG `/query/data` 与 `/health`，只读预取不触碰 `clinical_facts`）
+- `src/son/memory/manager.py`：`MemoryManager` 生命周期调度器（内置 + 最多 1 个外部 Provider、Profile 归属校验、外发密钥脱敏、`StuckCallGate` 卡死熔断、`prefetch`/`sync_turn`/`on_pre_compress` v2 fail-closed 与健康报告）
 
 ---
 
@@ -243,3 +257,4 @@
 - `tests/test_closed_loop_pipeline.py`：验证临床 RAG、缓存搜索、患者信息遮蔽、单病例闭环运行与轨迹导出
 - `tests/test_production_synthesis.py`：验证 Track 1 持久化混合 RAG、多源搜索限流、MedCase 加载、并发断点续跑与引用忠实度导出
 - `tests/test_lightrag_mcp.py`：验证回环代理绕过（`trust_env_for_url`）与 `lightrag-mcp` 桥接服务端工具契约及 ATK-04 扫描
+- `tests/test_memory_architecture.py`：验证 `SoftMemoryStore`（`§`/锁/漂移/宽容匹配）、临床账本防篡改、`MemoryManager` 生命周期/熔断/脱敏、`LightRAGMemoryProvider` 与压缩前 fail-closed 检查点

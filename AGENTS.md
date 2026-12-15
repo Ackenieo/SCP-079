@@ -1,6 +1,6 @@
 # AGENTS.md — SCP-079 (`son`) 协作与开发铁律
 
-- **核心底座 (`src/son/agent/` + `src/son/{state,memory,skills,hooks,llm}.py`)**：双模式（`data_synth` 闭环训练数据合成 / `companion` 个人医疗伴侣）统一内核；纯 OpenAI 兼容协议 + SQLite FTS5 轨迹库 + 零开销安全钩子槽位 `HookBus`（预留未来网安 Agent）。
+- **核心底座 (`src/son/agent/` + `src/son/memory/` + `src/son/{state,skills,hooks,llm}.py`)**：双模式（`data_synth` 闭环训练数据合成 / `companion` 个人医疗伴侣）统一内核；纯 OpenAI 兼容协议 + 模块化双区/可插拔记忆栈 + SQLite FTS5 轨迹库 + 零开销安全钩子槽位 `HookBus`（预留未来网安 Agent）。
 - **工具与边缘能力 (`src/son/tools/` + `src/son/backends/` + `src/son/{gateway,browser,speech,cron}/`)**：按领域分区的原生工具、受治理 MCP 客户端（ATK-04/05）、Connectors 生命周期与 5 种执行后端（`local`/`docker`/`modal`/`daytona`/`ssh`），加上 IM 网关、CDP 浏览器、TTS/STT 语音与定时提醒。
 - **知识检索与闭环合成 (`mcp_servers/` + `pipelines/`)**：本地 SQLite 混合 RAG MCP、LightRAG 桥接 MCP、受控缓存搜索 MCP，以及信息遮蔽患者模拟器 + 4 层硬过滤 SFT/GRPO 轨迹导出流水线。
 
@@ -33,7 +33,8 @@
 
 | 目录 | 规划作用 | 演进边界 |
 |---|---|---|
-| `src/son/` | 顶层配置、路径隔离、HTTP/LLM 客户端、SQLite 状态库、双区记忆、Skill 闭环、HITL 审批、HookBus 与 CLI 入口 | 保持窄腰；不堆放重型业务或厂商专有 SDK |
+| `src/son/` | 顶层配置、路径隔离、HTTP/LLM 客户端、SQLite 状态库、Skill 闭环、HITL 审批、HookBus 与 CLI 入口 | 保持窄腰；不堆放重型业务或厂商专有 SDK |
+| `src/son/memory/` | 双区文件记忆（`§` 分隔/文件锁/漂移 `.bak` 保护/排版宽容匹配 + 哈希链 `CLINICAL_FACTS.json`）、可插拔 `MemoryProvider` ABC、`MemoryManager` 生命周期（`prefetch`/`sync_turn`/`on_pre_compress`/`StuckCallGate`）与 `LightRAGMemoryProvider` | 严格服从 `data_synth` 禁用、ATK-06 污染阻断与单外部 Provider 上限 |
 | `src/son/agent/` | 多阶段 `AgentCore` 主循环与全套子系统（预算、错误分级、凭据池、SSE 传输、Prompt 缓存、上下文压缩、防死循环护栏、脱敏、快照、校验、子 Agent、语音路由） | 所有回合状态机与恢复逻辑内聚于此 |
 | `src/son/tools/` | 工具注册中心、Schema 净化/强转、输出溢出落盘、按需延迟发现（`deferral`）与模式化工具集分组 | 顶层只放基础设施，具体工具按领域进子包 |
 | `src/son/tools/file_ops/` | 工作区路径边界、二进制嗅探、已读追踪、三层模糊补丁（写前快照 + 语法 lint）与结构化检索 | 严禁绕过 `FileSafetyGuard` 越界写盘 |
@@ -60,7 +61,7 @@
 | Role | 自有目录 | 禁改范围 |
 |---|---|---|
 | `coordinator` | `AGENTS.md`, `Architecture.md`, `README.md`, `pyproject.toml`, `config.example.yaml`, `.env.example`, `.gitignore`, `src/son/{config,paths,hooks,cli,__main__}.py` | — |
-| `core` | `src/son/agent/`, `src/son/{llm,state,memory,skills,approval}.py` | `src/son/tools/*`, `src/son/backends/`, `mcp_servers/`, `pipelines/` |
+| `core` | `src/son/agent/`, `src/son/memory/`, `src/son/{llm,state,skills,approval}.py` | `src/son/tools/*`, `src/son/backends/`, `mcp_servers/`, `pipelines/` |
 | `tools` | `src/son/tools/` | `src/son/agent/`, `src/son/backends/`, `mcp_servers/`, `pipelines/` |
 | `backends` | `src/son/backends/` | `src/son/agent/`, `src/son/tools/`, `src/son/{gateway,browser,speech,cron}/` |
 | `edges` | `src/son/{gateway,browser,speech,cron}/` | `src/son/agent/`, `src/son/tools/connectors/`, `pipelines/` |

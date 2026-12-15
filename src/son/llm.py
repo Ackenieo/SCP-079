@@ -6,12 +6,21 @@ import json
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import httpx
 
 from son.config import LLMConfig
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+def trust_env_for_url(url: str) -> bool:
+    """Bypass OS/env HTTP proxies for loopback targets."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    if not host:
+        return True
+    return not (host in {"localhost", "::1", "0.0.0.0"} or host.startswith("127."))
 
 
 class LLMError(RuntimeError):
@@ -152,6 +161,7 @@ class OpenAICompatClient:
         with httpx.Client(
             timeout=self.config.timeout_seconds,
             transport=self._transport,
+            trust_env=trust_env_for_url(endpoint),
         ) as client:
             for attempt in range(attempts):
                 try:

@@ -6,6 +6,8 @@ from typing import Sequence
 
 import httpx
 
+from son.llm import trust_env_for_url
+
 
 class OpenAICompatEmbedder:
     """Batched embedding client calling POST {base_url}/embeddings."""
@@ -36,7 +38,11 @@ class OpenAICompatEmbedder:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
         vectors: list[list[float]] = []
-        with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
+        with httpx.Client(
+            timeout=self.timeout,
+            transport=self._transport,
+            trust_env=trust_env_for_url(url),
+        ) as client:
             for start in range(0, len(texts), self.batch_size):
                 batch = list(texts[start : start + self.batch_size])
                 resp = client.post(
@@ -97,7 +103,11 @@ class HTTPReranker:
             "documents": list(documents),
             "top_n": top_n or len(documents),
         }
-        with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
+        with httpx.Client(
+            timeout=self.timeout,
+            transport=self._transport,
+            trust_env=trust_env_for_url(url),
+        ) as client:
             resp = client.post(url, headers=headers, json=body)
             resp.raise_for_status()
             payload = resp.json()

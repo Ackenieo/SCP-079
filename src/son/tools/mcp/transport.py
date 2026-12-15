@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 import httpx
 
+from son.llm import trust_env_for_url
 from son.tools.mcp.models import MCPError
 
 
@@ -52,7 +53,11 @@ class HTTPMCPTransport(MCPTransport):
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.url = url
-        self._client = httpx.Client(timeout=timeout, transport=transport)
+        self._client = httpx.Client(
+            timeout=timeout,
+            transport=transport,
+            trust_env=trust_env_for_url(url),
+        )
 
     def request(self, payload: dict[str, Any]) -> dict[str, Any]:
         resp = self._client.post(self.url, json=payload)

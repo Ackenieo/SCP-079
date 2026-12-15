@@ -10,7 +10,15 @@ from typing import Any, Callable, Iterable
 import httpx
 
 from son.config import LLMConfig
-from son.llm import LLMError, LLMResponse, LLMUsage, OpenAICompatClient, ToolCall, parse_openai_response
+from son.llm import (
+    LLMError,
+    LLMResponse,
+    LLMUsage,
+    OpenAICompatClient,
+    ToolCall,
+    parse_openai_response,
+    trust_env_for_url,
+)
 
 _FENCE_RE = re.compile(r"```[\s\S]*?```", re.M)
 _THINK_RE = re.compile(r"<think>([\s\S]*?)</think>", re.I)
@@ -207,7 +215,11 @@ class ChatCompletionsTransport:
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
 
-        with httpx.Client(timeout=eff_timeout, transport=self._transport) as http:
+        with httpx.Client(
+            timeout=eff_timeout,
+            transport=self._transport,
+            trust_env=trust_env_for_url(endpoint),
+        ) as http:
             if use_stream:
                 with http.stream("POST", endpoint, headers=headers, json=body) as resp:
                     if resp.status_code >= 400:

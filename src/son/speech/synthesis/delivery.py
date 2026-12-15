@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from son.speech.base import SpeechError
+from son.speech.container import sniff_file_container
 
 FALLBACK_MAX_TEXT_LENGTH = 4000
 
@@ -210,9 +211,18 @@ def concat_audio_files(
             shutil.copyfile(paths[0], dst_p)
         return dst_p
 
-    if not exe:
-        if all(p.suffix.lower() == ".wav" for p in paths) and dst_p.suffix.lower() == ".wav":
+    if (
+        profile is None
+        and all(p.suffix.lower() == ".wav" or sniff_file_container(p) == "wav" for p in paths)
+        and dst_p.suffix.lower() == ".wav"
+    ):
+        try:
             return _concat_wav_files_pure_python(paths, dst_p)
+        except SpeechError:
+            if not exe:
+                raise
+
+    if not exe:
         # Raw byte join fallback when ffmpeg is absent (valid for uniform MP3 frames/tests)
         with dst_p.open("wb") as out:
             for p in paths:
@@ -221,7 +231,10 @@ def concat_audio_files(
 
     with tempfile.TemporaryDirectory(prefix="son_tts_concat_") as tmp_dir:
         list_file = Path(tmp_dir) / "inputs.txt"
-        lines = [f"file '{str(p.resolve()).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for p in paths]
+        lines = [
+            f"file '{p.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'"
+            for p in paths
+        ]
         list_file.write_text("\n".join(lines), encoding="utf-8")
         cmd = [
             exe,

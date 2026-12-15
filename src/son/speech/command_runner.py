@@ -112,6 +112,12 @@ def render_command_template(
     while i < length:
         ch = template[i]
         if ch == "\\" and i + 1 < length and template[i + 1] in ("{", "}"):
+            if template[i + 1] == "{":
+                end = template.find("}", i + 2)
+                if end != -1 and "{" not in template[i + 2 : end]:
+                    out.append("{" + template[i + 2 : end] + "}")
+                    i = end + 1
+                    continue
             out.append(template[i + 1])
             i += 2
             continue

@@ -64,7 +64,8 @@ class TTSLeaseManager:
             was_empty = not self._leases
             self._leases.add(lease_name)
             self._owner_generations[owner_key] = self._owner_generations.get(owner_key, 0) + 1
-            self._owners[owner_key] = (ctx, release_fn)
+            existing_rel = self._owners.get(owner_key, (ctx, None))[1]
+            self._owners[owner_key] = (ctx, release_fn if release_fn is not None else existing_rel)
             if keep_warm_seconds is not None:
                 self._owner_keep_warm[owner_key] = max(0.0, float(keep_warm_seconds))
             cancelled_pending = self._cancel_timer_locked()

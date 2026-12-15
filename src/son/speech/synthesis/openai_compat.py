@@ -12,7 +12,7 @@ import httpx
 from son.config import TTSConfig
 from son.llm import trust_env_for_url
 from son.speech.base import SpeechError, TTSProvider, TTSResult
-from son.speech.container import repair_audio_extension, sniff_file_container
+from son.speech.container import repair_audio_extension, sniff_audio_ext, sniff_file_container
 from son.speech.synthesis.delivery import (
     concat_audio_files,
     get_delivery_profile,
@@ -76,10 +76,10 @@ class OpenAICompatTTS(TTSProvider):
             with tempfile.TemporaryDirectory(prefix="son_tts_chunks_") as tmp_dir:
                 part_paths: list[Path] = []
                 for idx, chunk in enumerate(chunks):
-                    part = Path(tmp_dir) / f"part_{idx:04d}{chunk_ext}"
-                    part.write_bytes(
-                        self._synthesize_chunk(chunk, voice=chosen_voice, response_format=fmt)
-                    )
+                    chunk_bytes = self._synthesize_chunk(chunk, voice=chosen_voice, response_format=fmt)
+                    real_ext = sniff_audio_ext(chunk_bytes, fallback_ext=chunk_ext)
+                    part = Path(tmp_dir) / f"part_{idx:04d}{real_ext}"
+                    part.write_bytes(chunk_bytes)
                     part_paths.append(part)
                 concat_audio_files(part_paths, out, profile=profile)
 

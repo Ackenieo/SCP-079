@@ -104,10 +104,23 @@ speech:
     base_url: "https://api.openai.com/v1"
     model: "gpt-4o-mini-tts"
     voice: "alloy"
+    response_format: "mp3"
+    normalize_markdown: true
+    streaming: false
+    keep_warm_seconds: 60.0
   stt:
     provider: openai_compat
     base_url: "https://api.openai.com/v1"
     model: "gpt-4o-mini-transcribe"
+    filter_hallucinations: true
+    streaming: false
+    local_backend: "auto"
+    local_model: "base"
+  voice:
+    stop_phrases: ["stop", "停止", "退出语音"]
+    echo_similarity_threshold: 0.6
+    vad_rms_threshold: 300.0
+    vad_silence_seconds: 1.2
 
 cron:
   enabled: true
